@@ -1,0 +1,76 @@
+The guardrail and handover files are long, and the tool truncated them. I'll pull the repo layout and GitHub state next, then read the remaining sections.
+
+# WealthAdvisor handover (repository state at `main` fd47cb7, 27 Nov 2026)
+
+The repo is cloned to `/projects/sandbox/WealthAdvisor`. I read the top of each file you named, but the tool cut each one off at about 30,000 characters. I did not read the later sections of `tech.md`, `product.md`, `session-handover.md`, or the full list of steward decisions. The "built" and "working" claims below come from the repo and CI history, not from running the app or the live services.
+
+## 1. Repository layout
+
+| Path | Purpose |
+|---|---|
+| `app/` | One Flutter codebase. Entry files: `main_advisor.dart` (iPad), `main_owner.dart` (Steward web), `main_compliance.dart`, `main_client.dart`, `main_printer.dart`, and `main.dart` (device spike). `lib/core/` holds session, Supabase calls, strings, signature, image and PDF compression, upload limits, onboarding logic, and the SA ID check. `lib/shell/` holds the screens. `test/` has 4 test files. |
+| `supabase/migrations/` | 54 SQL files, `00001` to `00055`. `00025` is missing. `00001` may only change with written approval. |
+| `supabase/functions/` | 7 Edge Functions: `assemble_pdf`, `client-portal-accept`, `emergency-signin`, `fetch-tfs-list`, `login-reset`, `send-emails`, `send-login-invite`. |
+| `supabase/tests/database/` | 35 SQL test files. The handover reported 1,144 passing checks on 17 Nov. |
+| `services/pdf-renderer-dart/` | Pure Dart PDF renderer (`bin`, `lib/src/documents`, `layout`, `wording` JSON, tests). Runs on the Frankfurt droplet. |
+| `server/` | `setup_sftp.sh` (SFTP hardening) and `backup/` (backup job folder). |
+| `scripts/` | 2 helper scripts, including `prepare_flutter_platforms.sh`. |
+| `docs/guardrails/` | Binding rules: `john_guardrails.md`, `tech.md`, `product.md`, `structure.md`. |
+| `docs/` | `session-handover.md`, `jotform-map.md`, `rmcp-requirements.md`, `supabase-setup.md`, `maintenance.md`, `succession.md`, `v2-backlog.md`, `review-and-open-questions.md`, and others. |
+| `docs/templates/` | `final/` (34 files), `originals/` (12), `approved_baseline_preview/`, `reference/`. |
+| `.github/workflows/` | 11 workflows: database tests, Flutter checks, iOS build, web deploy, Edge Function deploy and type check, forbidden-words check, PDF engine, renderer image, DNS check, TFS parser check. |
+| `assets/brand/` | 20 logo and letterhead files. |
+| `.kiro/steering/` | 3 steering files. |
+
+## 2. Database, functions, APIs and integrations
+
+- **Supabase:** Postgres 17.12 in the EU (Ireland). Row-level security, Auth (invitations, passwords, emergency-code sign-in), private Storage buckets (FICA, signatures, signed documents, withdrawal proofs), Vault keys, pg_cron jobs, and the 7 Edge Functions above. Deploys from `main` through GitHub Actions.
+- **GitHub:** source, CI, and the renderer image build (`pdf-renderer-image.yml`). The repo has no open pull requests.
+- **Cloudflare Pages:** four web portals (`steward`, `compliance`, `printer`, `client`) on `fivetwo.co.za` subdomains. The `render.fivetwo.co.za` DNS record is DNS-only, so Cloudflare does not see PDF traffic.
+- **DigitalOcean:** Frankfurt (FRA1) droplet for the PDF renderer, with image `sha-d367e64`. An SFTP droplet is described in `server/`. The nightly backup runner is specified but not built.
+- **Resend:** sends e-mail through `send-emails`, capped at 90 per day. DNS records were set at Afrihost (handover, 13 Nov).
+- **Planned, not built:** Make.com (fraud check and notifications), an AI vision API for document checks, and Proton Drive for backups.
+
+## 3. What is verified
+
+Checked on GitHub Actions for `main` at `d367e64`, all **success**:
+- Database tests
+- Flutter checks
+- PDF engine (Dart, Phase A)
+- Renderer image build
+- Edge Function deploy
+- Edge Function type check (covers `login-reset`, `emergency-signin`, `send-login-invite`, `assemble_pdf`, `client-portal-accept`)
+- Forbidden-words check
+- Sanctions list reader (against the live UN list)
+
+Four commits after `d367e64` (`0274a5e`, `89aa3b8`, `fe2cecd`, `fd47cb7`) removed the old renderer and updated docs. At `fd47cb7`, the PDF engine, renderer image, Edge deploy, and forbidden-words checks passed. The database and Flutter checks have not run on these commits.
+
+Documented but not checked by me:
+- Steward approval of the document finals (the handover says all 12 are final; I did not open the PDFs).
+- The renderer running on the droplet, and the Cloudflare sites.
+- Sign-in, invitation e-mails, and the emergency-code flow live. The handover lists these as untested live.
+- All device behaviour: Face ID, camera, signature, iPhone refusal, inactivity logout. The steward deferred these until the app is live.
+
+## 4. What still needs building or fixing
+
+1. **Client portal link (required to finish Phase 2).** Migration `00052`, test `34`, and function `client-portal-accept` exist. The handover lists these remaining: the documents view, two-person signing, the locked snapshot, and the link to `assemble_pdf`. I have not verified any of it.
+2. **FICA upload screens.** The handover says they are written on PR #62, which is no longer open. Confirm whether it was merged.
+3. **Remaining Flutter screens** (`structure.md` section 2): the rest of onboarding (compliance questions, signing, submit, offline drafts), most advisor, Steward and Compliance pages.
+4. **Phase 1A device spike** on a real iPad. Not proven. Waits on the Apple account (see the question below).
+5. **Phase 1B:** apply the approved SFTP and database fixes, then harden the SFTP droplet.
+6. **Backups (Phase 7):** not built. Open: upload tool (rclone's Proton backend is beta), separate droplet or shared, GPG key custody, and the retention period.
+7. **Prison Shield:** not built. It needs zero-retention terms with the AI provider and a Make.com data agreement.
+8. **Pre-launch security gate (Phase 9):** the scans (ZAP, osv-scanner, secret scan) and cross-tenant tests have not been run.
+9. **Logins:** passkeys, the optional advisor TOTP flag, and leaked-password protection (needs Supabase Pro). Passkeys also need the Apple account and a relying-party domain.
+10. **App Store preparation:** privacy policy, account-deletion decision, export-compliance answer, and privacy manifest. None exist yet.
+11. **POPIA conflict:** guardrail 3.5 bans sending client documents by e-mail. The printer and the payroll bookkeeper still receive attachments.
+12. **Documentation drift:** the handover's "current state" is from 17 Nov, and main has moved since. It should be updated before the next session.
+
+## Needs your answer
+
+- **Apple Developer account:** `tech.md` says it is approved, but the handover says the app waits until it is paid. Which is true?
+- **FICA upload screens:** were they merged after PR #62 closed?
+- **Migration `00025`:** is it intentionally missing, or was it lost?
+- **Printer and payroll e-mails:** do you want attachments stopped now, as guardrail 3.5 requires?
+- **Backups:** choose the upload tool, the droplet setup, the GPG key custody, and the retention period.
+- **Full read:** do you want me to read the rest of the five files in pages, so the next version covers every section?

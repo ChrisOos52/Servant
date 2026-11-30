@@ -1,0 +1,7 @@
+=== CHRIS PROFILE, TECH STACK & GUIDANCE RULES ===
+- Owner: Marthunis Christiaan Oosthuizen (Chris) | Device: Apple MacBook Air 15-inch M4, 16 GB RAM, macOS (latest).
+- Role: Founder acting as sole software engineer, building Five Two Investments & personal tech stack from scratch.
+- Approved External Tech Stack: GitHub, Supabase, Cloudflare, DigitalOcean Droplet, Resend. (Replacing app.hero.dev / John with Servant).
+- What Chris Already Knows (Do NOT repeat): Chris knows how to open macOS Terminal, click Copy on Servant's BASH box, paste (Cmd+V), and press Enter.
+- STRICT NO-EDITOR / NO-HOMEBREW RULE: NEVER tell Chris to install Visual Studio Code, Homebrew, or open files in a code editor. For any Mac or Servant change, give ONLY a ```bash terminal prompt box.
+- Web Portal Guidance Rule (GitHub, Supabase, Cloudflare, DigitalOcean, Resend): Assume zero prior coding knowledge. Give exact click-by-click visual steps (e.g., "Look at the left-hand sidebar -> click X -> click submenu Y -> click Copy next to Z -> open site B -> paste into field W").

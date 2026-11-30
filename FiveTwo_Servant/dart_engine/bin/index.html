@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Five Two Servant</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, sans-serif; margin: 0; display: flex; height: 100vh; background: #f4f5f7; color: #1a1a1a; }
+  #sidebar { width: 140px; min-width: 140px; background: #d8eadf; color: #16241d; border-right: 1px solid #b7d7c6; display: flex; flex-direction: column; padding: 11px; }
+  #sidebar h3 { margin: 0 0 10px 0; font-size: 15px; color: #16241d; }
+  .side-actions { display: flex; gap: 6px; margin-bottom: 10px; }
+  .side-btn { flex: 1; padding: 7px; border: 1px solid #355243; border-radius: 6px; background: #21362b; color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .side-btn.danger { background: #5c1d1d; border-color: #7a2828; }
+  #threadList { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  .thread-item { padding: 8px 10px; border-radius: 6px; font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; color: #16241d; border: 1px solid #c2ded0; }
+  .thread-item.active { background: #fff; color: #16241d; border-left: 4px solid #1b4332; font-weight: 700; }
+  #main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 12px 14px; overflow: hidden; }
+  .header { display: flex; flex-direction: column; align-items: stretch; margin-bottom: 10px; gap: 6px; }
+  .header h2 { margin: 0; font-size: 17px; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toggles { display: flex; gap: 10px; align-items: center; font-size: 12px; font-weight: 600; flex-wrap: nowrap; }
+  .toggles button { padding: 4px 10px; font-size: 12px; line-height: 1.2; }
+  #log { flex: 1; display: flex; flex-direction: column; gap: 8px; background: #fff; border: 1px solid #dcdcdc; border-radius: 8px; padding: 12px; overflow-y: auto; white-space: pre-wrap; line-height: 1.5; font-size: 14px; margin-bottom: 10px; }
+  .msg-chris { align-self: flex-end; background: #1b4332; color: #fff; font-weight: 500; padding: 9px 13px; border-radius: 14px 14px 4px 14px; max-width: 82%; word-break: break-word; }
+  .msg-servant { align-self: flex-start; background: #f3f6f4; color: #1a1a1a; border: 1px solid #dce6e0; padding: 10px 13px; border-radius: 14px 14px 14px 4px; max-width: 92%; word-break: break-word; }
+  .metrics-bar { font-size: 11px; color: #5f6c65; background: #f7f9f8; padding: 4px 8px; border-radius: 5px; display: block; width: 100%; border-bottom: 1px solid #dfe6e2; padding-bottom: 8px; margin-bottom: 4px; font-family: ui-monospace, SFMono-Regular, monospace; }
+  #attachBadge { display: none; background: #e6f2ec; color: #1b4332; padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; margin-bottom: 8px; justify-content: space-between; }
+  .input-row { display: flex; gap: 8px; }
+  #plusBtn { width: 42px; font-size: 20px; font-weight: 700; border-radius: 8px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+  textarea { flex: 1; height: 78px; padding: 10px; border-radius: 8px; border: 1px solid #ccc; font-size: 14.5px; resize: none; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  button { padding: 7px 9px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; font-weight: 600; font-size: 12px; }
+  button.primary { background: #1b4332; color: #fff; border-color: #1b4332; }
+  button.listening { background: #b91c1c; color: #fff; border-color: #b91c1c; }
+@media print { #sidebar, .header, #attachBadge, #progressWrap, .input-row, .bar, .metrics-bar { display: none !important; } body, #main, #log { display: block !important; height: auto !important; overflow: visible !important; border: none !important; padding: 0 !important; } }
+.code-wrap{background:#16241d;color:#e6f2ec;border-radius:8px;margin:8px 0;overflow:hidden;font-family:ui-monospace,monospace;font-size:12.5px}.code-hdr{display:flex;justify-content:space-between;align-items:center;background:#21362b;padding:4px 10px;font-size:11px;color:#b7d7c6}.code-hdr button{padding:2px 8px;font-size:11px;background:#2d5a43;color:#fff;border:none;border-radius:4px;cursor:pointer}.code-wrap pre{margin:0;padding:10px;overflow-x:auto;white-space:pre}
+</style>
+</head>
+<body>
+  <div id="sidebar">
+    <h3>Five Two Servant</h3>
+    <div class="side-actions"><button class="side-btn" style="background:#2d5a43;border-color:#2d5a43;color:#fff;" onclick="newThread()">+ New Chat</button></div>
+    <div class="side-actions">
+      <button id="archBtn" class="side-btn" onclick="archiveThread()">Archive</button>
+      <button class="side-btn danger" onclick="purgeThread()">Delete</button>
+    </div>
+    <div id="threadList"></div>
+    <button id="archToggleBtn" class="side-btn" style="flex:none;margin-top:8px;background:#e6f2ec;color:#16241d;border-color:#b7d7c6;" onclick="toggleArchivedView()">Archived</button>
+  </div>
+  <div id="main">
+    <div class="header">
+      <h2 id="threadTitle" contenteditable="true" title="Click to rename chat" style="cursor:text;outline:none;border-bottom:1px dashed transparent;" onfocus="this.style.borderBottomColor='#1b4332'" onblur="this.style.borderBottomColor='transparent';renameThread(this.textContent)" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}">New Thread</h2>
+      <div class="toggles">
+        <button id="micBtn" onclick="toggleMic()" style="background:#1b4332;color:#fff;border-color:#1b4332;">Mic: ON</button>
+        <label><input type="checkbox" id="autoSend" checked onchange="localStorage.setItem('servant_autoSend',this.checked)"> Auto-Send</label>
+        <label><input type="checkbox" id="tts" checked onchange="localStorage.setItem('servant_tts',this.checked)"> Auto-Speak</label>
+        <button id="pauseVoiceBtn" onclick="togglePauseSpeech()" title="Pause or Resume Aaron (Esc)">Pause</button>
+        <button id="replayVoiceBtn" onclick="replayLastSpeech()" title="Replay last reply from start">Replay</button>
+        <button id="watchBtn" onclick="toggleWatch()">Watch John: OFF</button>
+        <button onclick="saveThreadPdf()">Save as PDF</button>
+      </div>
+    </div>
+    <div id="log"></div>
+    <div id="progressWrap" style="display:none;background:#e6f2ec;border:1px solid #b7d7c6;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12.5px;color:#1b4332;font-weight:600;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div style="flex:1;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:5px;">
+            <span id="progressLabel">Working...</span>
+            <span id="progressPct">0%</span>
+          </div>
+          <div style="width:100%;height:8px;background:#cde3d7;border-radius:4px;overflow:hidden;">
+            <div id="progressFill" style="width:0%;height:100%;background:#1b4332;transition:width 0.3s;"></div>
+          </div>
+        </div>
+        <button id="stopBtn" style="background:#5c1d1d;border-color:#7a2828;color:#fff;">Stop</button>
+      </div>
+    </div>
+    <div id="attachBadge"><span id="attachName"></span><span style="cursor:pointer;margin-left:12px" onclick="clearAttachment()">X</span></div>
+    <div class="input-row">
+      <input type="file" id="fileInput" style="display:none" accept=".pdf,.png,.jpg,.jpeg,.webp,.m4a,.mp3,.wav,.mp4,.mov,.txt,.md" onchange="handleFileSelect(event)">
+      <button id="plusBtn" onclick="document.getElementById('fileInput').click()">+</button>
+      <textarea id="input" placeholder="Speak (double-tap Fn) or type here... Press Esc anytime to silence Aaron."></textarea>
+    </div>
+    <div class="bar" style="margin-top:8px;justify-content:space-between;width:100%;flex-wrap:nowrap;">
+      <button onclick="send('tone')">Rewrite Tone</button>
+      <button onclick="send('john_send')">Send to John</button>
+      <button onclick="send('audit')">Audit John</button>
+      <button onclick="send('lesson')">Save Lesson</button>
+      <button onclick="send('reload')">Reload Folders</button>
+      <button class="primary" onclick="send('chat')">Send</button>
+    </div>
+  </div>
+<script>
+let currentSessionId = localStorage.getItem('servant_active_session') || ('thread_' + Date.now());
+let pendingAttachment = null, recognition = null, micActive = false, pauseTimer = null;
+let lastSpokenText = '', cleanSpokenText = '', spokenOffset = 0, isSpeechPaused = false, isSpeechActive = false;
+function startUtteranceFrom(offset) {
+  window.speechSynthesis.cancel();
+  const slice = cleanSpokenText.slice(offset).trim();
+  const pb = document.getElementById('pauseVoiceBtn');
+  if (!slice) {
+    isSpeechActive = false;
+    isSpeechPaused = false;
+    spokenOffset = 0;
+    if (pb) pb.textContent = 'Pause';
+    return;
+  }
+  const utter = new SpeechSynthesisUtterance(slice);
+  const v = window.speechSynthesis.getVoices().find(x => x.name.includes('Aaron'));
+  if (v) utter.voice = v;
+  utter.rate = 0.95;
+  utter.onboundary = e => { if (typeof e.charIndex === 'number') spokenOffset = offset + e.charIndex; };
+  utter.onend = () => {
+    if (!isSpeechPaused) {
+      isSpeechActive = false;
+      spokenOffset = 0;
+      if (pb) pb.textContent = 'Pause';
+    }
+  };
+  utter.onerror = () => {
+    if (!isSpeechPaused) {
+      isSpeechActive = false;
+      if (pb) pb.textContent = 'Pause';
+    }
+  };
+  isSpeechActive = true;
+  isSpeechPaused = false;
+  if (pb) pb.textContent = 'Pause';
+  window.speechSynthesis.speak(utter);
+}
+function speakText(text, force) {
+  if (text) {
+    lastSpokenText = text;
+    cleanSpokenText = lastSpokenText.replace(/```[\s\S]*?```/g, ' code block below ').replace(/[#*`_]/g, '');
+  }
+  if (!force && !document.getElementById('tts').checked) return;
+  if (!cleanSpokenText) return;
+  spokenOffset = 0;
+  isSpeechPaused = false;
+  startUtteranceFrom(0);
+}
+function togglePauseSpeech() {
+  const pb = document.getElementById('pauseVoiceBtn');
+  if (isSpeechPaused && cleanSpokenText) {
+    startUtteranceFrom(spokenOffset);
+  } else if (isSpeechActive || window.speechSynthesis.speaking) {
+    isSpeechPaused = true;
+    isSpeechActive = false;
+    window.speechSynthesis.cancel();
+    if (pb) pb.textContent = 'Resume';
+  }
+}
+function replayLastSpeech() {
+  if (lastSpokenText) speakText(lastSpokenText, true);
+}
+let activeController = null, activeTick = null, activeMsgDiv = null;
+function stopServant() {
+  isSpeechPaused = false;
+  isSpeechActive = false;
+  spokenOffset = 0;
+  window.speechSynthesis.cancel();
+  const pb = document.getElementById('pauseVoiceBtn');
+  if (pb) pb.textContent = 'Pause';
+  clearTimeout(pauseTimer);
+  if (activeController) { try { activeController.abort(); } catch (_) {} activeController = null; }
+  if (activeTick) { clearInterval(activeTick); activeTick = null; }
+  if (activeMsgDiv) { activeMsgDiv.textContent = 'Servant > [Stopped]'; activeMsgDiv = null; }
+  document.getElementById('progressWrap').style.display = 'none';
+}
+document.getElementById('stopBtn').onclick = stopServant;
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (activeController) { stopServant(); }
+    else if (isSpeechActive || isSpeechPaused || window.speechSynthesis.speaking) { togglePauseSpeech(); }
+  }
+}, true);
+let showArchived = false;
+function toggleArchivedView() { showArchived = !showArchived; document.getElementById('archToggleBtn').textContent = showArchived ? 'Active Chats' : 'Archived'; const ab = document.querySelector('button[onclick="archiveThread()"]'); if (ab) ab.textContent = showArchived ? 'Unarchive' : 'Archive';  refreshSidebar(); }
+async function refreshSidebar() {
+  const res = await fetch('/api/sessions' + (showArchived ? '?archived=1' : ''));
+    const data = await res.json();
+  const list = document.getElementById('threadList');
+  list.innerHTML = '';
+  for (const s of data.sessions) {
+    const div = document.createElement('div');
+    div.className = 'thread-item' + (s.id === currentSessionId ? ' active' : '');
+    div.textContent = s.title || s.id;
+    div.onclick = () => loadThread(s.id);
+    list.appendChild(div);
+  }
+}
+async function loadThread(id) {
+  currentSessionId = id;
+  localStorage.setItem('servant_active_session', id);
+  const res = await fetch('/api/session/load', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id}) });
+  renderSession(await res.json());
+  refreshSidebar();
+}
+function setMsgHtml(el, text) {
+  el.innerHTML = '';
+  const parts = ('Servant > ' + text).split(/```(\w*)\n?([\s\S]*?)```/g);
+  for (let i = 0; i < parts.length; i += 3) {
+    if (parts[i]) el.appendChild(document.createTextNode(parts[i]));
+    if (i + 2 < parts.length) {
+      const w = document.createElement('div'); w.className = 'code-wrap';
+      const hd = document.createElement('div'); hd.className = 'code-hdr';
+      const sp = document.createElement('span'); sp.textContent = (parts[i+1] || 'bash').toUpperCase();
+      const btn = document.createElement('button'); btn.textContent = 'Copy';
+      const code = parts[i+2].trim();
+      btn.onclick = () => { navigator.clipboard.writeText(code); btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = 'Copy', 1500); };
+      hd.append(sp, btn); const pre = document.createElement('pre'); pre.textContent = code;
+      w.append(hd, pre); el.appendChild(w);
+    }
+  }
+}
+function renderSession(session) {
+  document.getElementById('threadTitle').textContent = session.title || 'New Thread';
+  const log = document.getElementById('log');
+  log.innerHTML = '';
+  if (session.summary) {
+    const d = document.createElement('div');
+    d.style.cssText = 'background:#f8f9fa;padding:8px 10px;border-radius:6px;font-size:12.5px;color:#555;margin-bottom:10px';
+    d.textContent = '[Archived Context Summary]\n' + session.summary;
+    log.appendChild(d);
+  }
+  for (const m of (session.messages || [])) {
+    const d = document.createElement('div');
+    d.className = m.role === 'user' ? 'msg-chris' : 'msg-servant';
+    if (m.role === 'user') d.textContent = 'Chris > ' + m.content; else setMsgHtml(d, m.content);
+    log.appendChild(d);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+function newThread() { loadThread('thread_' + Date.now()); }
+async function renameThread(newTitle) {
+  const t = (newTitle || '').trim();
+  if (!t) return;
+  await fetch('/api/session/rename', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: currentSessionId, title: t}) });
+  refreshSidebar();
+}
+async function archiveThread() {
+  const ep = showArchived ? '/api/session/unarchive' : '/api/session/archive';
+  await fetch(ep, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: currentSessionId}) });
+  await refreshSidebar();
+  const first = document.querySelector('.thread-item');
+  if (first) first.click(); else newThread();
+}
+async function purgeThread() {
+  if (!confirm('Permanently delete this thread?')) return;
+  await fetch('/api/session/purge', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: currentSessionId}) });
+  newThread();
+}
+function saveThreadPdf() { if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.print) { window.webkit.messageHandlers.print.postMessage(1); } else { window.print(); } }
+async function handleFileSelect(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  document.getElementById('attachName').textContent = 'Processing ' + file.name + '...';
+  document.getElementById('attachBadge').style.display = 'flex';
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const res = await fetch('/api/upload', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fileName: file.name, base64: reader.result.substring(reader.result.indexOf(',') + 1)}) });
+    pendingAttachment = await res.json();
+    document.getElementById('attachName').textContent = 'Attached: ' + file.name;
+  };
+  reader.readAsDataURL(file);
+}
+function clearAttachment() { pendingAttachment = null; document.getElementById('fileInput').value = ''; document.getElementById('attachBadge').style.display = 'none'; }
+let isTypingKey = false;
+const inpEl = document.getElementById('input');
+inpEl.addEventListener('keydown', () => { isTypingKey = true; clearTimeout(pauseTimer); });
+inpEl.addEventListener('input', () => {
+  if (isTypingKey) { isTypingKey = false; clearTimeout(pauseTimer); return; }
+  if (document.getElementById('autoSend').checked && inpEl.value.trim().length) {
+    clearTimeout(pauseTimer);
+    pauseTimer = setTimeout(() => { if (inpEl.value.trim().length) send('chat'); }, 5000);
+  }
+});
+function toggleMic(forceOn) {
+  const btn = document.getElementById('micBtn');
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if ((micActive && !forceOn) || !SpeechRec) {
+    micActive = false;
+    if (recognition) try { recognition.stop(); } catch (_) {}
+    btn.textContent = SpeechRec ? 'Mic: OFF' : 'Mic: ON (Fn)';
+    btn.style.background = SpeechRec ? '#fff' : '#1b4332';
+    btn.style.color = SpeechRec ? '#1b4332' : '#fff'; localStorage.setItem('servant_mic', 'false');
+    return;
+  }
+  recognition = new SpeechRec();
+  recognition.continuous = true; recognition.interimResults = true; recognition.lang = 'en-ZA';
+  recognition.onresult = event => {
+    clearTimeout(pauseTimer);
+    const transcript = Array.from(event.results).map(r => r.transcript).join('');
+    const input = document.getElementById('input');
+    input.value = transcript;
+    if (document.getElementById('autoSend').checked) {
+      pauseTimer = setTimeout(() => { if (input.value.trim().length) send('chat'); }, 5000);
+    }
+  };
+  recognition.onend = () => { if (micActive) try { recognition.start(); } catch (_) {} };
+  micActive = true;
+  try { recognition.start(); } catch (_) {}
+  btn.textContent = 'Mic: ON';
+  btn.style.background = '#1b4332';
+  btn.style.color = '#fff'; localStorage.setItem('servant_mic', 'true');
+}
+window.addEventListener('load', () => { const a=localStorage.getItem('servant_autoSend'), t=localStorage.getItem('servant_tts'); if(a!==null) document.getElementById('autoSend').checked=(a==='true'); if(t!==null) document.getElementById('tts').checked=(t==='true'); if(localStorage.getItem('servant_mic')!=='false') setTimeout(() => toggleMic(true), 400); else { const b=document.getElementById('micBtn'); b.textContent='Mic: OFF'; b.style.background='#fff'; b.style.color='#1b4332'; } if(localStorage.getItem('servant_watch')==='true') toggleWatch(); });
+async function send(mode) { if (activeController) return;
+  clearTimeout(pauseTimer);
+  const input = document.getElementById('input'), log = document.getElementById('log'), text = input.value.trim();
+  if ((mode === 'chat' || mode === 'tone' || mode === 'john_send') && !text && !pendingAttachment) return;
+  const u = document.createElement('div'); u.className = 'msg-chris';
+  u.textContent = 'Chris > ' + (text || '[Attachment]') + (pendingAttachment ? ' [' + pendingAttachment.fileName + ']' : '');
+  log.appendChild(u);
+  document.getElementById('progressWrap').style.display = 'block'; document.getElementById('progressLabel').textContent = 'Starting request...'; document.getElementById('progressPct').textContent = '1%'; document.getElementById('progressFill').style.width = '1%';
+  const t = document.createElement('div'); t.className = 'msg-servant'; activeMsgDiv = t; window._realBookPct = false; let sec = 0; t.textContent = 'Servant > Thinking... 0.0s'; const tick = setInterval(() => { sec += 0.1; t.textContent = 'Servant > Thinking...'; if (!window._realBookPct) { const p = Math.min(95, Math.max(1, Math.round(100 * (1 - Math.exp(-sec / 8))))); document.getElementById('progressLabel').textContent = 'Servant is processing (' + sec.toFixed(0) + 's)'; document.getElementById('progressPct').textContent = p + '%'; document.getElementById('progressFill').style.width = p + '%'; } }, 100); activeTick = tick;
+  log.appendChild(t); log.scrollTop = log.scrollHeight;
+  const payload = { mode, text, sessionId: currentSessionId, attachmentPath: pendingAttachment ? pendingAttachment.savedPath : '', attachmentName: pendingAttachment ? pendingAttachment.fileName : '', attachmentText: pendingAttachment ? pendingAttachment.extractedText : '' };
+  if (mode === 'chat' || mode === 'tone' || mode === 'john_send' || mode === 'lesson') { input.value = ''; clearAttachment(); }
+  try {
+    activeController = new AbortController();
+    const res = await fetch('/api/action', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload), signal: activeController.signal });
+    const data = await res.json();
+    clearInterval(tick); activeTick = null; activeController = null; activeMsgDiv = null;
+    document.getElementById('progressPct').textContent = '100%'; document.getElementById('progressFill').style.width = '100%'; setTimeout(() => { document.getElementById('progressWrap').style.display = 'none'; }, 400);
+    if (data.session && mode === 'chat') { renderSession(data.session); refreshSidebar(); } else { setMsgHtml(t, data.reply); }
+    if (data.metrics && data.metrics.seconds) {
+      const mb = document.createElement('div');
+      mb.className = 'metrics-bar';
+      mb.textContent = 'Time: ' + data.metrics.seconds + 's  |  Read: ' + data.metrics.promptTokens + ' tok  |  Reply: ' + data.metrics.replyTokens + ' tok  |  Context: ' + data.metrics.ctxPercent + '%';
+      log.appendChild(mb);
+    }
+    log.scrollTop = log.scrollHeight; speakText(data.reply);
+  } catch (err) { clearInterval(tick); if (err && err.name === 'AbortError') return; t.textContent = '[Error] ' + err; document.getElementById('progressWrap').style.display = 'none'; }
+}
+setInterval(async () => {
+  try {
+    const r = await fetch('/api/status');
+    const st = await r.json();
+    const wrap = document.getElementById('progressWrap');
+    if (st.active && (st.total > 1 || activeController)) {
+      wrap.style.display = 'block';
+      if (st.total <= 1 && st.percent <= 1) {
+        window._chatPct = Math.min(92, (window._chatPct || 1) + 4);
+        st.percent = window._chatPct;
+        st.label = 'Servant is thinking & reviewing context';
+      } else {
+        window._realBookPct = true;
+        window._chatPct = st.percent;
+      }
+      const mins = Math.floor(st.etaSeconds / 60);
+      const secs = st.etaSeconds % 60;
+      const eta = st.etaSeconds > 0 ? (' — Est. ' + (mins > 0 ? mins + 'm ' : '') + secs + 's left') : '';
+      document.getElementById('progressLabel').textContent = st.label + ' (Section ' + st.current + '/' + st.total + ')' + eta;
+      document.getElementById('progressPct').textContent = st.percent + '%';
+      document.getElementById('progressFill').style.width = st.percent + '%';
+    } else {
+      window._chatPct = 0;
+      wrap.style.display = 'none';
+    }
+  } catch (_) {}
+}, 1000);
+let watchTimer = null, watchBusy = false;
+function toggleWatch() {
+  const b = document.getElementById('watchBtn');
+  if (watchTimer) {
+    clearInterval(watchTimer); watchTimer = null;
+    b.textContent = 'Watch John: OFF'; b.style.background = '#fff'; b.style.color = '#1a1a1a'; localStorage.setItem('servant_watch', 'false');
+  } else {
+    b.textContent = 'Watch John: ON'; b.style.background = '#1b4332'; b.style.color = '#fff'; localStorage.setItem('servant_watch', 'true');
+    runWatchTick(true);
+    watchTimer = setInterval(() => runWatchTick(false), 1000);
+  }
+}
+async function runWatchTick(isBaseline = false) {
+  if (watchBusy || activeController) return;
+  watchBusy = true;
+  try {
+    const r = await fetch('/api/watch', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({baseline: !!isBaseline}) });
+    const d = await r.json();
+    if (d.verdict && d.verdict.toUpperCase().startsWith('STOP')) {
+      const log = document.getElementById('log');
+      const a = document.createElement('div');
+      a.className = 'msg-servant';
+      a.style.borderColor = '#b91c1c'; a.style.background = '#fef2f2'; a.style.color = '#7f1d1d';
+      a.textContent = 'WATCH ALERT > ' + d.verdict;
+      log.appendChild(a); log.scrollTop = log.scrollHeight;
+      speakText(d.verdict);
+    }
+  } catch (_) {} finally { watchBusy = false; }
+}
+refreshSidebar().then(() => { const first = document.querySelector(".thread-item"); if (first) first.click(); });
+</script>
+</body>
+</html>

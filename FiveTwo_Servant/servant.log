@@ -1,0 +1,34 @@
+=== FiveTwo Servant Server Running on Port 8080 ===
+Open from your M4 browser: http://MacBookAir:8080
+
+=== FiveTwo Servant Server Running on Port 8080 ===
+=== FiveTwo Servant Server Running on Port 8080 ===
+=== FiveTwo Servant Server Running on Port 8080 ===
+=== FiveTwo Servant Server Running on Port 8080 ===
+Unhandled exception:
+FileSystemException: Failed to decode data using encoding 'utf-8', path = '/Users/fivetwo/FiveTwo_Servant/dart_engine/bin/index.html'
+#0      _File._tryDecode (dart:io/file_impl.dart:704:7)
+#1      _File.readAsStringSync (dart:io/file_impl.dart:715:7)
+#2      main (file:///Users/fivetwo/FiveTwo_Servant/dart_engine/bin/dart_engine.dart:113:83)
+<asynchronous suspension>
+=== FiveTwo Servant Server Running on Port 8080 ===
+Unhandled exception:
+FileSystemException: Failed to decode data using encoding 'utf-8', path = '/Users/fivetwo/FiveTwo_Servant/dart_engine/bin/index.html'
+#0      _File._tryDecode (dart:io/file_impl.dart:704:7)
+#1      _File.readAsStringSync (dart:io/file_impl.dart:715:7)
+#2      main (file:///Users/fivetwo/FiveTwo_Servant/dart_engine/bin/dart_engine.dart:113:83)
+<asynchronous suspension>
+=== FiveTwo Servant Server Running on Port 8080 ===
+Unhandled exception:
+FileSystemException: Failed to decode data using encoding 'utf-8', path = '/Users/fivetwo/FiveTwo_Servant/dart_engine/bin/index.html'
+#0      _File._tryDecode (dart:io/file_impl.dart:704:7)
+#1      _File.readAsStringSync (dart:io/file_impl.dart:715:7)
+#2      main (file:///Users/fivetwo/FiveTwo_Servant/dart_engine/bin/dart_engine.dart:113:83)
+<asynchronous suspension>
+=== FiveTwo Servant Server Running on Port 8080 ===
+=== FiveTwo Servant Server Running on Port 8080 ===
+=== FiveTwo Servant Server Running on Port 8080 ===
+=== FiveTwo Servant Server Running on Port 8080 ===
+=== FiveTwo Servant Server Running on Port 8080 ===
+=== FiveTwo Servant Server Running on Port 8080 ===
+=== FiveTwo Servant Server Running on Port 8080 ===
