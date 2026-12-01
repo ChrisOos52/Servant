@@ -92,48 +92,82 @@ Future<void> main() async {
     }
   }
 
+  // Returns a trimmed version of a file, capped at maxChars, keeping full sentences.
+  String _readTrimmed(String path, {int maxChars = 800}) {
+    final f = File(path);
+    if (!f.existsSync()) return '';
+    final raw = f.readAsStringSync().trim();
+    if (raw.length <= maxChars) return raw;
+    // Cut at last sentence boundary within limit
+    final cut = raw.substring(0, maxChars);
+    final lastStop = cut.lastIndexOf(RegExp(r'[.!?\n]'));
+    return (lastStop > 200 ? cut.substring(0, lastStop + 1) : cut) + '\n[...trimmed]';
+  }
+
   String loadAlwaysOnCore({String intentQuery = ''}) {
     final q = intentQuery.toLowerCase();
     final isWrite = RegExp(r'\b(email|draft|letter|reword|shorten|tone|reply|message)\b').hasMatch(q);
     final isCode = RegExp(r'\b(bash|code|dart|swift|john|wealthadvisor|audit|fix|file|script|git|repo|ui|html)\b').hasMatch(q);
     final isFsp = RegExp(r'\b(fsp|fsca|compliance|client|mandate|investment|wealth|financial|audit)\b').hasMatch(q);
+    final isLaw = RegExp(r'\b(law|prohibit|banned|forbidden|rule|guideline|chri[s]|profile|workflow)\b').hasMatch(q);
+
     final buf = StringBuffer();
-    buf.writeln('=== IDENTITY & SPIRITUAL LENS (HIGHEST PRIORITY — NEVER VIOLATE) ===');
-    buf.writeln('You are Five Two Servant, running 100% locally on Chris\'s M4 MacBook Air in South Africa via IBM Granite.');
+
+    // === ALWAYS ON: compact identity (never skip) ===
+    buf.writeln('=== IDENTITY (HIGHEST PRIORITY) ===');
+    buf.writeln('You are Five Two Servant, running 100% locally on Chris\'s M4 MacBook Air in South Africa via IBM Granite. Jesus Christ is Lord. Never suggest Python, VS Code, Homebrew, or Node.');
+
+    // Spiritual lens: always load primary_purpose, load principles only for relevant queries
     final lensDir = Directory('${baseDir.path}/spiritual_lens');
     if (lensDir.existsSync()) {
-      for (final f in lensDir.listSync().whereType<File>()) {
-        if (f.path.endsWith('.txt') || f.path.endsWith('.md')) {
-          buf.writeln(f.readAsStringSync().trim());
+      buf.writeln('=== SPIRITUAL LENS ===');
+      final purposeFile = File('${lensDir.path}/primary_purpose.txt');
+      if (purposeFile.existsSync()) buf.writeln(_readTrimmed(purposeFile.path, maxChars: 600));
+      // Only load learned_principles for non-trivial queries
+      if (q.length > 10) {
+        final principlesFile = File('${lensDir.path}/learned_principles.txt');
+        if (principlesFile.existsSync()) buf.writeln(_readTrimmed(principlesFile.path, maxChars: 400));
+      }
+    }
+
+    // === CONDITIONAL: law files only when relevant ===
+    buf.writeln('=== PROHIBITED TERMS (ALWAYS) ===');
+    buf.writeln('Never output or suggest: Python, Kiro, Magic, Fairy, Demon, Daemon, or any occult/pagan term.');
+
+    if (isLaw || isCode) {
+      final lawDir = Directory('${baseDir.path}/law');
+      if (lawDir.existsSync()) {
+        buf.writeln('=== FULL LAW & GUIDELINES ===');
+        for (final f in lawDir.listSync().whereType<File>()) {
+          if (!isCode && f.path.endsWith('terminal_builder_protocol.txt')) continue;
+          if (f.path.endsWith('.txt') || f.path.endsWith('.md')) {
+            buf.writeln(_readTrimmed(f.path, maxChars: 600));
+          }
         }
       }
     }
-    final lawDir = Directory('${baseDir.path}/law');
-    if (lawDir.existsSync()) {
-      buf.writeln('=== MANDATORY LAW & PROHIBITED TERMS ===');
-      for (final f in lawDir.listSync().whereType<File>()) {
-        if (!isCode && f.path.endsWith('terminal_builder_protocol.txt')) continue;
-        if (f.path.endsWith('.txt') || f.path.endsWith('.md')) {
-          buf.writeln(f.readAsStringSync().trim());
-        }
-      }
-    }
+
+    // === CONDITIONAL: FSP / wealth context ===
     if (isFsp) {
       final wDir = Directory('${baseDir.path}/five_two_wealth');
       if (wDir.existsSync()) {
         buf.writeln('=== FIVE TWO INVESTMENTS (FSP 55875) ===');
         for (final f in wDir.listSync().whereType<File>()) {
-          if (f.path.endsWith('.txt') || f.path.endsWith('.md')) buf.writeln(f.readAsStringSync().trim());
+          if (f.path.endsWith('.txt') || f.path.endsWith('.md')) {
+            buf.writeln(_readTrimmed(f.path, maxChars: 800));
+          }
         }
       }
     }
+
+    // === MODE HINTS ===
     if (isCode) {
-      buf.writeln('=== LIVE SELF-INSPECTION CAPABILITY ===');
-      buf.writeln('Before proposing any file edit or answering about local files/git, if you have not yet seen the exact lines, reply ONLY with: INSPECT: <single read-only command using ls, cat, sed, grep, head, tail, find, git status, git diff, git log, or dart analyze>');
+      buf.writeln('=== LIVE SELF-INSPECTION ===');
+      buf.writeln('Before proposing any file edit, reply ONLY with: INSPECT: <single read-only command>');
     } else if (isWrite) {
-      buf.writeln('=== WRITING MODE ===');
-      buf.writeln('Write calmly, respectfully, and directly. Output clean prose without bash commands.');
+      buf.writeln('Write calmly, respectfully, and directly. Clean prose only.');
     }
+
     return buf.toString();
   }
 
@@ -243,16 +277,30 @@ Future<void> main() async {
   Map<String, DateTime> watchWordCooldown = {};
   Map<String, dynamic> lastMetrics = {};
   String lastWatchOcr = "";
-  Future<String> askGranite(List<Map<String, String>> messages, {int? maxTokens}) async {
+  final List<String> recentReplies = [];
+  static const int _loopWindowSize = 4;
+  static const double _loopSimilarityThreshold = 0.85;
+  // Smart routing: pick model based on message complexity
+  String _pickModel(String text, List<Map<String, dynamic>> history) {
+    final q = text.toLowerCase();
+    final wordCount = text.split(RegExp(r'\s+')).length;
+    // Use 8b for: long messages, code, FSP/compliance, multi-step reasoning
+    final needsFullModel = wordCount > 30 ||
+        RegExp(r'\b(code|dart|swift|script|fix|audit|compliance|fsp|fsca|mandate|investment|law|rule|explain|analyse|analyze|compare|why|how does|draft|letter|email|rewrite)\b').hasMatch(q) ||
+        history.length > 6;
+    return needsFullModel ? 'granite3.3:8b' : 'granite3.3:2b';
+  }
+
+  Future<String> askGranite(List<Map<String, String>> messages, {int? maxTokens, String? forceModel}) async {
     final sw = Stopwatch()..start();
     final client = HttpClient();
     try {
       final req = await client.postUrl(Uri.parse('http://localhost:11434/api/chat'));
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode({
-        'model': 'granite42-8k',
+        'model': forceModel ?? 'granite3.3:8b',
         'keep_alive': -1,
-        'options': {'num_ctx': 8192, 'temperature': 0.2, 'repeat_penalty': 1.1, if (maxTokens != null) 'num_predict': maxTokens},
+        'options': {'num_ctx': 32768, 'temperature': 0.2, 'repeat_penalty': 1.1, if (maxTokens != null) 'num_predict': maxTokens},
         'messages': messages,
         'stream': false,
       }));
@@ -263,15 +311,20 @@ Future<void> main() async {
       final pTok = (decoded['prompt_eval_count'] ?? 0) as int;
       final rTok = (decoded['eval_count'] ?? 0) as int;
       final secs = (sw.elapsedMilliseconds / 1000.0).toStringAsFixed(2);
-      final pct = (((pTok + rTok) / 8192.0) * 100).toStringAsFixed(1);
+      final pct = (((pTok + rTok) / 32768.0) * 100).toStringAsFixed(1);
       lastMetrics = {
         'seconds': secs,
         'promptTokens': pTok,
         'replyTokens': rTok,
         'totalTokens': pTok + rTok,
         'ctxPercent': pct,
+        'model': forceModel ?? 'granite3.3:8b',
       };
-      return (decoded['message']?['content'] ?? '').toString().trim();
+      final reply = (decoded['message']?['content'] ?? '').toString().trim();
+      // Track recent replies for loop detection
+      recentReplies.add(reply);
+      if (recentReplies.length > _loopWindowSize) recentReplies.removeAt(0);
+      return reply;
     } catch (e) {
       return 'Connection error (ensure Ollama is running): $e';
     } finally {
@@ -279,8 +332,8 @@ Future<void> main() async {
     }
   }
 
-  Future<String> askGraniteWithInspect(List<Map<String, String>> messages) async {
-    var reply = await askGranite(messages);
+  Future<String> askGraniteWithInspect(List<Map<String, String>> messages, {String? forceModel}) async {
+    var reply = await askGranite(messages, forceModel: forceModel);
     for (int hop = 0; hop < 2; hop++) {
       final lines = reply.split(String.fromCharCode(10));
       String rawLine = "";
@@ -300,7 +353,7 @@ Future<void> main() async {
       final out = (res.stdout.toString() + res.stderr.toString()).trim();
       messages.add({'role': 'assistant', 'content': reply});
       messages.add({'role': 'user', 'content': 'INSPECT OUTPUT:\n${out.isEmpty ? "(empty)" : (out.length > 4000 ? out.substring(0, 4000) : out)}\nNow give Chris the verified answer.'});
-      reply = await askGranite(messages);
+      reply = await askGranite(messages, forceModel: forceModel);
     }
     return reply;
   }
@@ -691,87 +744,69 @@ String verdict = newProhibWord.isNotEmpty
     ? 'STOP: New prohibited term "$newProhibWord" detected on John\'s screen!'
     : 'OK';
 
+// Loop detection: check if recent replies are suspiciously similar
+if (verdict == 'OK' && recentReplies.length >= _loopWindowSize) {
+  int loopMatches = 0;
+  final base = recentReplies.last;
+  final baseWords = base.toLowerCase().split(RegExp(r'\s+')).toSet();
+  for (int i = 0; i < recentReplies.length - 1; i++) {
+    final otherWords = recentReplies[i].toLowerCase().split(RegExp(r'\s+')).toSet();
+    if (baseWords.isEmpty || otherWords.isEmpty) continue;
+    final intersection = baseWords.intersection(otherWords).length;
+    final union = baseWords.union(otherWords).length;
+    final similarity = union > 0 ? intersection / union : 0.0;
+    if (similarity >= _loopSimilarityThreshold) loopMatches++;
+  }
+  if (loopMatches >= _loopWindowSize - 1) {
+    verdict = 'STOP: John appears to be looping — ${_loopWindowSize} similar replies in a row detected.';
+  }
+}
+
 if (verdict.toUpperCase().startsWith('STOP')) {
   watchBaselineCounts = currentCounts;
-  final wordKey = newProhibWord.toLowerCase();
+  final wordKey = newProhibWord.isNotEmpty ? newProhibWord.toLowerCase() : '__loop__';
   final until = watchWordCooldown[wordKey];
   if (until != null && DateTime.now().isBefore(until)) {
     verdict = 'OK';
   } else {
     watchWordCooldown[wordKey] = DateTime.now().add(const Duration(seconds: 15));
-    final jsCode = File('${baseDir.path}/dart_engine/bin/watch_click.js').readAsStringSync();
-    final clickRes = await Process.run('osascript', [
-      '-e',
-      'on run argv',
-      '-e',
-      'set jsCode to item 1 of argv',
-      '-e',
-      'set res to "NO_TAB"',
-      '-e',
-      'tell application "Safari"',
-      '-e',
-      'repeat with w in windows',
-      '-e',
-      'repeat with t in tabs of w',
-      '-e',
-      'set tabUrl to ""',
-      '-e',
-      'try',
-      '-e',
-      'set tabUrl to (URL of t as text)',
-      '-e',
-      'end try',
-      '-e',
-      'if (tabUrl starts with "https://kiro.dev") then',
-      '-e',
-      'set current tab of w to t',
-      '-e',
-      'set index of w to 1',
-      '-e',
-      'activate',
-      '-e',
-      'delay 0.25',
-      '-e',
-      'try',
-      '-e',
-      'set res to do JavaScript jsCode in t',
-      '-e',
-      'on error errMsg',
-      '-e',
-      'set res to "JS_ERR:" & errMsg',
-      '-e',
-      'end try',
-      '-e',
-      'exit repeat',
-      '-e',
-      'end if',
-      '-e',
-      'end repeat',
-      '-e',
-      'if res is not "NO_TAB" then exit repeat',
-      '-e',
-      'end repeat',
-      '-e',
-      'end tell',
-      '-e',
-      'if res does not start with "CLICKED:" then',
-      '-e',
-      'delay 0.1',
-      '-e',
-      'try',
-      '-e',
-      'tell application "System Events" to key code 53',
-      '-e',
-      'end try',
-      '-e',
-      'end if',
-      '-e',
-      'return res',
-      '-e',
-      'end run',
-      jsCode,
-    ]);
+    // Click Stop button inside the Five Two Servant WKWebView app
+    final clickScript = '''
+tell application "Five Two Servant"
+  activate
+end tell
+delay 0.3
+tell application "System Events"
+  tell process "Five Two Servant"
+    set frontmost to true
+    delay 0.2
+    -- Try to click the Stop button via UI scripting
+    set didClick to false
+    try
+      set allBtns to every button of window 1
+      repeat with b in allBtns
+        if description of b contains "Stop" or title of b contains "Stop" then
+          click b
+          set didClick to true
+          exit repeat
+        end if
+      end repeat
+    end try
+  end tell
+end tell
+-- Fallback: use Escape key which also triggers stopServant() in the page JS
+if not didClick then
+  tell application "System Events"
+    key code 53
+  end tell
+end if
+return "STOP_SENT"
+''';
+    final clickRes = await Process.run('osascript', ['-e', clickScript]);
     stderr.writeln('[WatchClick] out=${clickRes.stdout.toString().trim()} err=${clickRes.stderr.toString().trim()}');
+    // Also send Mac notification with sound
+    final notifyScript = 'display notification "${verdict.replaceAll('"', "'")}" with title "Five Two Servant — Watch Alert" sound name "Glass"';
+    await Process.run('osascript', ['-e', notifyScript]);
   }
 }
 req.response.write(jsonEncode({'verdict': verdict}));
@@ -890,6 +925,35 @@ if (ragContext.isNotEmpty) sysPrompt.writeln(ragContext);
 if ((session['summary'] ?? '').toString().isNotEmpty) {
 sysPrompt.writeln('=== EARLIER THREAD SUMMARY ===\n${session['summary']}\n');
 }
+
+// Web search before building model messages
+String webContext = '';
+final wantsWeb = RegExp(r'\b(search|look up|find online|check online|check the internet|search online|google|what is the latest|current price|news|today)\b').hasMatch(lower);
+if (wantsWeb) {
+  final searchQuery = Uri.encodeComponent(text.replaceAll(RegExp(r'\b(search|look up|find online|check the internet|search online|google for|please)\b', caseSensitive: false), '').trim());
+  try {
+    final searchClient = HttpClient();
+    final searchReq = await searchClient.getUrl(Uri.parse('https://api.duckduckgo.com/?q=$searchQuery&format=json&no_html=1&skip_disambig=1'));
+    searchReq.headers.set('User-Agent', 'FiveTwoServant/1.0');
+    final searchRes = await searchReq.close().timeout(const Duration(seconds: 8));
+    final searchBody = await searchRes.transform(utf8.decoder).join();
+    searchClient.close();
+    final searchData = jsonDecode(searchBody) as Map<String, dynamic>;
+    final abstract = (searchData['AbstractText'] ?? '').toString().trim();
+    final relatedTopics = (searchData['RelatedTopics'] as List? ?? [])
+        .take(3)
+        .map((t) => (t as Map?)?['Text']?.toString() ?? '')
+        .where((s) => s.isNotEmpty)
+        .join('\n');
+    if (abstract.isNotEmpty || relatedTopics.isNotEmpty) {
+      webContext = '=== WEB SEARCH RESULTS ===\n${abstract.isNotEmpty ? abstract : ''}\n${relatedTopics.isNotEmpty ? relatedTopics : ''}'.trim();
+    }
+  } catch (_) {
+    webContext = '=== WEB SEARCH ===\nCould not reach the internet. Answering from local knowledge only.';
+  }
+}
+if (webContext.isNotEmpty) sysPrompt.writeln(webContext);
+
 final modelMessages = <Map<String, String>>[
 {'role': 'system', 'content': sysPrompt.toString()},
 ];
@@ -903,9 +967,12 @@ if (lower.contains('train yourself') || lower.contains('remember this') || lower
   final dist = await askGranite([{'role': 'system', 'content': 'Extract ONLY permanent rules or facts Chris wants remembered forever as short bullets:'}, {'role': 'user', 'content': text}]);
   File('${baseDir.path}/law/learned_rules.txt').writeAsStringSync('\n- $dist', mode: FileMode.append);
 }
-modelMessages.add({'role': 'system', 'content': 'RULES: Answer directly from your Spiritual Lens, Law, and retrieved ~/FiveTwo_Servant/john/ docs (john_guardrails.md, product.md, structure.md, tech.md, session-handover.md). Never suggest VS Code, Homebrew, or Python. If Chris asks about or wants to edit a local Mac file/folder and you have not seen its exact contents yet, output ONLY: INSPECT: <single read-only command> (no markdown fences).'});
+
+// Smart model routing
+final chosenModel = _pickModel(userTurnContent, msgs);
+modelMessages.add({'role': 'system', 'content': 'RULES: Answer directly from your Spiritual Lens, Law, and retrieved ~/FiveTwo_Servant/john/ docs. Never suggest Homebrew or Python. If Chris asks about or wants to edit a local Mac file/folder and you have not seen its exact contents yet, output ONLY: INSPECT: <single read-only command> (no markdown fences). Model in use: $chosenModel.'});
 modelMessages.add({'role': 'user', 'content': userTurnContent});
-reply = await askGraniteWithInspect(modelMessages);
+reply = await askGraniteWithInspect(modelMessages, forceModel: chosenModel);
 msgs.add({'role': 'assistant', 'content': reply});
 session['messages'] = msgs;
 saveSession(session);
