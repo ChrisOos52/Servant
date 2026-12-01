@@ -250,9 +250,9 @@ Future<void> main() async {
       final req = await client.postUrl(Uri.parse('http://localhost:11434/api/chat'));
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode({
-        'model': 'granite4:tiny-h',
+        'model': 'granite42-8k',
         'keep_alive': -1,
-        'options': {'num_ctx': 16384, 'temperature': 0.2, 'repeat_penalty': 1.1, if (maxTokens != null) 'num_predict': maxTokens},
+        'options': {'num_ctx': 8192, 'temperature': 0.2, 'repeat_penalty': 1.1, if (maxTokens != null) 'num_predict': maxTokens},
         'messages': messages,
         'stream': false,
       }));
@@ -263,7 +263,7 @@ Future<void> main() async {
       final pTok = (decoded['prompt_eval_count'] ?? 0) as int;
       final rTok = (decoded['eval_count'] ?? 0) as int;
       final secs = (sw.elapsedMilliseconds / 1000.0).toStringAsFixed(2);
-      final pct = (((pTok + rTok) / 16384.0) * 100).toStringAsFixed(1);
+      final pct = (((pTok + rTok) / 8192.0) * 100).toStringAsFixed(1);
       lastMetrics = {
         'seconds': secs,
         'promptTokens': pTok,
