@@ -295,20 +295,28 @@ Future<void> main() async {
   }
 
   Future<String> askGranite(List<Map<String, String>> messages, {int? maxTokens, String? forceModel}) async {
+    final modelToUse = forceModel ?? 'granite3.3:8b';
+    stdout.writeln('[DEBUG askGranite] Starting with model=$modelToUse, messageCount=${messages.length}');
     final sw = Stopwatch()..start();
     final client = HttpClient();
     try {
+      stdout.writeln('[DEBUG askGranite] Creating HTTP request to Ollama...');
       final req = await client.postUrl(Uri.parse('http://localhost:11434/api/chat'));
       req.headers.contentType = ContentType.json;
-      req.write(jsonEncode({
-        'model': forceModel ?? 'granite3.3:8b',
+      final payload = jsonEncode({
+        'model': modelToUse,
         'keep_alive': -1,
         'options': {'num_ctx': 32768, 'temperature': 0.2, 'repeat_penalty': 1.1, if (maxTokens != null) 'num_predict': maxTokens},
         'messages': messages,
         'stream': false,
-      }));
+      });
+      stdout.writeln('[DEBUG askGranite] Payload size: ${payload.length} bytes, sending to Ollama...');
+      req.write(payload);
+      stdout.writeln('[DEBUG askGranite] Waiting for Ollama response...');
       final res = await req.close();
+      stdout.writeln('[DEBUG askGranite] Got HTTP response, statusCode=${res.statusCode}');
       final body = await res.transform(utf8.decoder).join();
+      stdout.writeln('[DEBUG askGranite] Response body size: ${body.length} bytes');
       final decoded = jsonDecode(body) as Map<String, dynamic>;
       sw.stop();
       final pTok = (decoded['prompt_eval_count'] ?? 0) as int;
@@ -321,14 +329,16 @@ Future<void> main() async {
         'replyTokens': rTok,
         'totalTokens': pTok + rTok,
         'ctxPercent': pct,
-        'model': forceModel ?? 'granite3.3:8b',
+        'model': modelToUse,
       };
       final reply = (decoded['message']?['content'] ?? '').toString().trim();
+      stdout.writeln('[DEBUG askGranite] Reply length: ${reply.length} chars, tokens: prompt=$pTok reply=$rTok');
       // Track recent replies for loop detection
       recentReplies.add(reply);
       if (recentReplies.length > _loopWindowSize) recentReplies.removeAt(0);
       return reply;
     } catch (e) {
+      stdout.writeln('[DEBUG askGranite] EXCEPTION: $e');
       return 'Connection error (ensure Ollama is running): $e';
     } finally {
       client.close();
@@ -336,7 +346,9 @@ Future<void> main() async {
   }
 
   Future<String> askGraniteWithInspect(List<Map<String, String>> messages, {String? forceModel}) async {
+    stdout.writeln('[DEBUG askGraniteWithInspect] Called with forceModel=$forceModel, messageCount=${messages.length}');
     var reply = await askGranite(messages, forceModel: forceModel);
+    stdout.writeln('[DEBUG askGraniteWithInspect] Got reply from askGranite, length=${reply.length}');
     for (int hop = 0; hop < 2; hop++) {
       final lines = reply.split(String.fromCharCode(10));
       String rawLine = "";
@@ -973,9 +985,12 @@ if (lower.contains('train yourself') || lower.contains('remember this') || lower
 
 // Smart model routing
 final chosenModel = _pickModel(userTurnContent, msgs);
+stdout.writeln('[DEBUG /api/action] Chose model: $chosenModel for text: "${userTurnContent.substring(0, min(100, userTurnContent.length))}"');
 modelMessages.add({'role': 'system', 'content': 'RULES: Answer directly from your Spiritual Lens, Law, and retrieved ~/FiveTwo_Servant/john/ docs. Never suggest Homebrew or Python. If Chris asks about or wants to edit a local Mac file/folder and you have not seen its exact contents yet, output ONLY: INSPECT: <single read-only command> (no markdown fences). Model in use: $chosenModel.'});
 modelMessages.add({'role': 'user', 'content': userTurnContent});
+stdout.writeln('[DEBUG /api/action] About to call askGraniteWithInspect with ${modelMessages.length} messages');
 reply = await askGraniteWithInspect(modelMessages, forceModel: chosenModel);
+stdout.writeln('[DEBUG /api/action] askGraniteWithInspect returned, reply length: ${reply.length}');
 msgs.add({'role': 'assistant', 'content': reply});
 session['messages'] = msgs;
 saveSession(session);
