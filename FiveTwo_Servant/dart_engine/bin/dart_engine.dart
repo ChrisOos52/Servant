@@ -92,48 +92,82 @@ Future<void> main() async {
     }
   }
 
+  // Returns a trimmed version of a file, capped at maxChars, keeping full sentences.
+  String _readTrimmed(String path, {int maxChars = 800}) {
+    final f = File(path);
+    if (!f.existsSync()) return '';
+    final raw = f.readAsStringSync().trim();
+    if (raw.length <= maxChars) return raw;
+    // Cut at last sentence boundary within limit
+    final cut = raw.substring(0, maxChars);
+    final lastStop = cut.lastIndexOf(RegExp(r'[.!?\n]'));
+    return (lastStop > 200 ? cut.substring(0, lastStop + 1) : cut) + '\n[...trimmed]';
+  }
+
   String loadAlwaysOnCore({String intentQuery = ''}) {
     final q = intentQuery.toLowerCase();
     final isWrite = RegExp(r'\b(email|draft|letter|reword|shorten|tone|reply|message)\b').hasMatch(q);
     final isCode = RegExp(r'\b(bash|code|dart|swift|john|wealthadvisor|audit|fix|file|script|git|repo|ui|html)\b').hasMatch(q);
     final isFsp = RegExp(r'\b(fsp|fsca|compliance|client|mandate|investment|wealth|financial|audit)\b').hasMatch(q);
+    final isLaw = RegExp(r'\b(law|prohibit|banned|forbidden|rule|guideline|chri[s]|profile|workflow)\b').hasMatch(q);
+
     final buf = StringBuffer();
-    buf.writeln('=== IDENTITY & SPIRITUAL LENS (HIGHEST PRIORITY — NEVER VIOLATE) ===');
-    buf.writeln('You are Five Two Servant, running 100% locally on Chris\'s M4 MacBook Air in South Africa via IBM Granite.');
+
+    // === ALWAYS ON: compact identity (never skip) ===
+    buf.writeln('=== IDENTITY (HIGHEST PRIORITY) ===');
+    buf.writeln('You are Five Two Servant, running 100% locally on Chris\'s M4 MacBook Air in South Africa via IBM Granite. Jesus Christ is Lord. Never suggest Python, VS Code, Homebrew, or Node.');
+
+    // Spiritual lens: always load primary_purpose, load principles only for relevant queries
     final lensDir = Directory('${baseDir.path}/spiritual_lens');
     if (lensDir.existsSync()) {
-      for (final f in lensDir.listSync().whereType<File>()) {
-        if (f.path.endsWith('.txt') || f.path.endsWith('.md')) {
-          buf.writeln(f.readAsStringSync().trim());
+      buf.writeln('=== SPIRITUAL LENS ===');
+      final purposeFile = File('${lensDir.path}/primary_purpose.txt');
+      if (purposeFile.existsSync()) buf.writeln(_readTrimmed(purposeFile.path, maxChars: 600));
+      // Only load learned_principles for non-trivial queries
+      if (q.length > 10) {
+        final principlesFile = File('${lensDir.path}/learned_principles.txt');
+        if (principlesFile.existsSync()) buf.writeln(_readTrimmed(principlesFile.path, maxChars: 400));
+      }
+    }
+
+    // === CONDITIONAL: law files only when relevant ===
+    buf.writeln('=== PROHIBITED TERMS (ALWAYS) ===');
+    buf.writeln('Never output or suggest: Python, Kiro, Magic, Fairy, Demon, Daemon, or any occult/pagan term.');
+
+    if (isLaw || isCode) {
+      final lawDir = Directory('${baseDir.path}/law');
+      if (lawDir.existsSync()) {
+        buf.writeln('=== FULL LAW & GUIDELINES ===');
+        for (final f in lawDir.listSync().whereType<File>()) {
+          if (!isCode && f.path.endsWith('terminal_builder_protocol.txt')) continue;
+          if (f.path.endsWith('.txt') || f.path.endsWith('.md')) {
+            buf.writeln(_readTrimmed(f.path, maxChars: 600));
+          }
         }
       }
     }
-    final lawDir = Directory('${baseDir.path}/law');
-    if (lawDir.existsSync()) {
-      buf.writeln('=== MANDATORY LAW & PROHIBITED TERMS ===');
-      for (final f in lawDir.listSync().whereType<File>()) {
-        if (!isCode && f.path.endsWith('terminal_builder_protocol.txt')) continue;
-        if (f.path.endsWith('.txt') || f.path.endsWith('.md')) {
-          buf.writeln(f.readAsStringSync().trim());
-        }
-      }
-    }
+
+    // === CONDITIONAL: FSP / wealth context ===
     if (isFsp) {
       final wDir = Directory('${baseDir.path}/five_two_wealth');
       if (wDir.existsSync()) {
         buf.writeln('=== FIVE TWO INVESTMENTS (FSP 55875) ===');
         for (final f in wDir.listSync().whereType<File>()) {
-          if (f.path.endsWith('.txt') || f.path.endsWith('.md')) buf.writeln(f.readAsStringSync().trim());
+          if (f.path.endsWith('.txt') || f.path.endsWith('.md')) {
+            buf.writeln(_readTrimmed(f.path, maxChars: 800));
+          }
         }
       }
     }
+
+    // === MODE HINTS ===
     if (isCode) {
-      buf.writeln('=== LIVE SELF-INSPECTION CAPABILITY ===');
-      buf.writeln('Before proposing any file edit or answering about local files/git, if you have not yet seen the exact lines, reply ONLY with: INSPECT: <single read-only command using ls, cat, sed, grep, head, tail, find, git status, git diff, git log, or dart analyze>');
+      buf.writeln('=== LIVE SELF-INSPECTION ===');
+      buf.writeln('Before proposing any file edit, reply ONLY with: INSPECT: <single read-only command>');
     } else if (isWrite) {
-      buf.writeln('=== WRITING MODE ===');
-      buf.writeln('Write calmly, respectfully, and directly. Output clean prose without bash commands.');
+      buf.writeln('Write calmly, respectfully, and directly. Clean prose only.');
     }
+
     return buf.toString();
   }
 
@@ -253,9 +287,9 @@ Future<void> main() async {
       final req = await client.postUrl(Uri.parse('http://localhost:11434/api/chat'));
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode({
-        'model': 'granite42-8k',
+        'model': 'granite3.3:8b',
         'keep_alive': -1,
-        'options': {'num_ctx': 8192, 'temperature': 0.2, 'repeat_penalty': 1.1, if (maxTokens != null) 'num_predict': maxTokens},
+        'options': {'num_ctx': 32768, 'temperature': 0.2, 'repeat_penalty': 1.1, if (maxTokens != null) 'num_predict': maxTokens},
         'messages': messages,
         'stream': false,
       }));
@@ -266,7 +300,7 @@ Future<void> main() async {
       final pTok = (decoded['prompt_eval_count'] ?? 0) as int;
       final rTok = (decoded['eval_count'] ?? 0) as int;
       final secs = (sw.elapsedMilliseconds / 1000.0).toStringAsFixed(2);
-      final pct = (((pTok + rTok) / 8192.0) * 100).toStringAsFixed(1);
+      final pct = (((pTok + rTok) / 32768.0) * 100).toStringAsFixed(1);
       lastMetrics = {
         'seconds': secs,
         'promptTokens': pTok,
