@@ -280,14 +280,25 @@ Future<void> main() async {
   final List<String> recentReplies = [];
   static const int _loopWindowSize = 4;
   static const double _loopSimilarityThreshold = 0.85;
-  Future<String> askGranite(List<Map<String, String>> messages, {int? maxTokens}) async {
+  // Smart routing: pick model based on message complexity
+  String _pickModel(String text, List<Map<String, dynamic>> history) {
+    final q = text.toLowerCase();
+    final wordCount = text.split(RegExp(r'\s+')).length;
+    // Use 8b for: long messages, code, FSP/compliance, multi-step reasoning
+    final needsFullModel = wordCount > 30 ||
+        RegExp(r'\b(code|dart|swift|script|fix|audit|compliance|fsp|fsca|mandate|investment|law|rule|explain|analyse|analyze|compare|why|how does|draft|letter|email|rewrite)\b').hasMatch(q) ||
+        history.length > 6;
+    return needsFullModel ? 'granite3.3:8b' : 'granite3.3:2b';
+  }
+
+  Future<String> askGranite(List<Map<String, String>> messages, {int? maxTokens, String? forceModel}) async {
     final sw = Stopwatch()..start();
     final client = HttpClient();
     try {
       final req = await client.postUrl(Uri.parse('http://localhost:11434/api/chat'));
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode({
-        'model': 'granite3.3:8b',
+        'model': forceModel ?? 'granite3.3:8b',
         'keep_alive': -1,
         'options': {'num_ctx': 32768, 'temperature': 0.2, 'repeat_penalty': 1.1, if (maxTokens != null) 'num_predict': maxTokens},
         'messages': messages,
@@ -307,6 +318,7 @@ Future<void> main() async {
         'replyTokens': rTok,
         'totalTokens': pTok + rTok,
         'ctxPercent': pct,
+        'model': forceModel ?? 'granite3.3:8b',
       };
       final reply = (decoded['message']?['content'] ?? '').toString().trim();
       // Track recent replies for loop detection
@@ -320,8 +332,8 @@ Future<void> main() async {
     }
   }
 
-  Future<String> askGraniteWithInspect(List<Map<String, String>> messages) async {
-    var reply = await askGranite(messages);
+  Future<String> askGraniteWithInspect(List<Map<String, String>> messages, {String? forceModel}) async {
+    var reply = await askGranite(messages, forceModel: forceModel);
     for (int hop = 0; hop < 2; hop++) {
       final lines = reply.split(String.fromCharCode(10));
       String rawLine = "";
@@ -341,7 +353,7 @@ Future<void> main() async {
       final out = (res.stdout.toString() + res.stderr.toString()).trim();
       messages.add({'role': 'assistant', 'content': reply});
       messages.add({'role': 'user', 'content': 'INSPECT OUTPUT:\n${out.isEmpty ? "(empty)" : (out.length > 4000 ? out.substring(0, 4000) : out)}\nNow give Chris the verified answer.'});
-      reply = await askGranite(messages);
+      reply = await askGranite(messages, forceModel: forceModel);
     }
     return reply;
   }
@@ -913,6 +925,35 @@ if (ragContext.isNotEmpty) sysPrompt.writeln(ragContext);
 if ((session['summary'] ?? '').toString().isNotEmpty) {
 sysPrompt.writeln('=== EARLIER THREAD SUMMARY ===\n${session['summary']}\n');
 }
+
+// Web search before building model messages
+String webContext = '';
+final wantsWeb = RegExp(r'\b(search|look up|find online|check online|check the internet|search online|google|what is the latest|current price|news|today)\b').hasMatch(lower);
+if (wantsWeb) {
+  final searchQuery = Uri.encodeComponent(text.replaceAll(RegExp(r'\b(search|look up|find online|check the internet|search online|google for|please)\b', caseSensitive: false), '').trim());
+  try {
+    final searchClient = HttpClient();
+    final searchReq = await searchClient.getUrl(Uri.parse('https://api.duckduckgo.com/?q=$searchQuery&format=json&no_html=1&skip_disambig=1'));
+    searchReq.headers.set('User-Agent', 'FiveTwoServant/1.0');
+    final searchRes = await searchReq.close().timeout(const Duration(seconds: 8));
+    final searchBody = await searchRes.transform(utf8.decoder).join();
+    searchClient.close();
+    final searchData = jsonDecode(searchBody) as Map<String, dynamic>;
+    final abstract = (searchData['AbstractText'] ?? '').toString().trim();
+    final relatedTopics = (searchData['RelatedTopics'] as List? ?? [])
+        .take(3)
+        .map((t) => (t as Map?)?['Text']?.toString() ?? '')
+        .where((s) => s.isNotEmpty)
+        .join('\n');
+    if (abstract.isNotEmpty || relatedTopics.isNotEmpty) {
+      webContext = '=== WEB SEARCH RESULTS ===\n${abstract.isNotEmpty ? abstract : ''}\n${relatedTopics.isNotEmpty ? relatedTopics : ''}'.trim();
+    }
+  } catch (_) {
+    webContext = '=== WEB SEARCH ===\nCould not reach the internet. Answering from local knowledge only.';
+  }
+}
+if (webContext.isNotEmpty) sysPrompt.writeln(webContext);
+
 final modelMessages = <Map<String, String>>[
 {'role': 'system', 'content': sysPrompt.toString()},
 ];
@@ -926,9 +967,12 @@ if (lower.contains('train yourself') || lower.contains('remember this') || lower
   final dist = await askGranite([{'role': 'system', 'content': 'Extract ONLY permanent rules or facts Chris wants remembered forever as short bullets:'}, {'role': 'user', 'content': text}]);
   File('${baseDir.path}/law/learned_rules.txt').writeAsStringSync('\n- $dist', mode: FileMode.append);
 }
-modelMessages.add({'role': 'system', 'content': 'RULES: Answer directly from your Spiritual Lens, Law, and retrieved ~/FiveTwo_Servant/john/ docs (john_guardrails.md, product.md, structure.md, tech.md, session-handover.md). Never suggest VS Code, Homebrew, or Python. If Chris asks about or wants to edit a local Mac file/folder and you have not seen its exact contents yet, output ONLY: INSPECT: <single read-only command> (no markdown fences).'});
+
+// Smart model routing
+final chosenModel = _pickModel(userTurnContent, msgs);
+modelMessages.add({'role': 'system', 'content': 'RULES: Answer directly from your Spiritual Lens, Law, and retrieved ~/FiveTwo_Servant/john/ docs. Never suggest Homebrew or Python. If Chris asks about or wants to edit a local Mac file/folder and you have not seen its exact contents yet, output ONLY: INSPECT: <single read-only command> (no markdown fences). Model in use: $chosenModel.'});
 modelMessages.add({'role': 'user', 'content': userTurnContent});
-reply = await askGraniteWithInspect(modelMessages);
+reply = await askGraniteWithInspect(modelMessages, forceModel: chosenModel);
 msgs.add({'role': 'assistant', 'content': reply});
 session['messages'] = msgs;
 saveSession(session);

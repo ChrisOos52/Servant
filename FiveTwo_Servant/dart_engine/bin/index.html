@@ -327,7 +327,7 @@ async function send(mode) { if (activeController) return;
     if (data.metrics && data.metrics.seconds) {
       const mb = document.createElement('div');
       mb.className = 'metrics-bar';
-      mb.textContent = 'Time: ' + data.metrics.seconds + 's  |  Read: ' + data.metrics.promptTokens + ' tok  |  Reply: ' + data.metrics.replyTokens + ' tok  |  Context: ' + data.metrics.ctxPercent + '%';
+      mb.textContent = 'Time: ' + data.metrics.seconds + 's  |  Read: ' + data.metrics.promptTokens + ' tok  |  Reply: ' + data.metrics.replyTokens + ' tok  |  Context: ' + data.metrics.ctxPercent + '%' + (data.metrics.model ? '  |  Model: ' + data.metrics.model : '');
       log.appendChild(mb);
     }
     log.scrollTop = log.scrollHeight; speakText(data.reply);
