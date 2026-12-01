@@ -376,12 +376,7 @@ async function runWatchTick(isBaseline = false) {
   if (watchBusy || activeController) return;
   watchBusy = true;
   try {
-    // Only scan Servant's own reply bubbles — not Chris's messages or system text
-    const servantMsgs = Array.from(document.querySelectorAll('.msg-servant'))
-      .filter(el => !el.style.borderColor || el.style.borderColor !== 'rgb(185, 28, 28)')
-      .map(el => el.textContent || '')
-      .join('\n').slice(-4000);
-    const r = await fetch('/api/watch', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({baseline: !!isBaseline, text: servantMsgs}) });
+    const r = await fetch('/api/watch', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({baseline: !!isBaseline}) });
     const d = await r.json();
     if (d.verdict && d.verdict.toUpperCase().startsWith('STOP')) {
       const log = document.getElementById('log');
