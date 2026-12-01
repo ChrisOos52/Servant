@@ -280,11 +280,14 @@ Future<void> main() async {
   final List<String> recentReplies = [];
   static const int _loopWindowSize = 4;
   static const double _loopSimilarityThreshold = 0.85;
-  // Smart routing: pick model based on message complexity
+  // Smart routing: pick model based on message complexity and task type
   String _pickModel(String text, List<Map<String, dynamic>> history) {
     final q = text.toLowerCase();
     final wordCount = text.split(RegExp(r'\s+')).length;
-    // Use 8b for: long messages, code, FSP/compliance, multi-step reasoning
+    // Document/RAG tasks → command-r7b (best for reading and citing documents)
+    final isDocTask = RegExp(r'\b(document|pdf|read|summarise|summarize|extract|table|invoice|contract|mandate|disclosure|fica|upload|attachment|from the file|from the doc)\b').hasMatch(q);
+    if (isDocTask) return 'command-r7b';
+    // Complex/long/code/FSP → granite3.3:8b
     final needsFullModel = wordCount > 30 ||
         RegExp(r'\b(code|dart|swift|script|fix|audit|compliance|fsp|fsca|mandate|investment|law|rule|explain|analyse|analyze|compare|why|how does|draft|letter|email|rewrite)\b').hasMatch(q) ||
         history.length > 6;
