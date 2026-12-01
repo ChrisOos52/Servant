@@ -834,8 +834,10 @@ await req.response.close();
 return;
 }
 if (req.method == 'POST' && req.uri.path == '/api/action') {
+      print('[DEBUG] /api/action endpoint HIT');
       currentTaskStatus = {'active': true, 'label': 'Processing request...', 'current': 1, 'total': 1, 'percent': 1, 'etaSeconds': 0};
 final data = jsonDecode(await utf8.decoder.bind(req).join()) as Map<String, dynamic>;
+print('[DEBUG] Received data: mode=${data['mode']}, text length=${(data['text'] ?? '').toString().length}');
 final mode = (data['mode'] ?? 'chat').toString();
 final text = (data['text'] ?? '').toString().trim();
 final sessionId = (data['sessionId'] ?? 'default').toString();
@@ -1008,6 +1010,7 @@ saveSession(session);
 }
 req.response.headers.contentType = ContentType.json;
 currentTaskStatus = {'active': false, 'label': '', 'current': 0, 'total': 0, 'percent': 100, 'etaSeconds': 0};
+print('[DEBUG] Sending response: reply length=${reply.length}, metrics=$lastMetrics');
       req.response.write(jsonEncode({'reply': reply, 'session': session, 'metrics': lastMetrics}));
 await req.response.close();
 return;
