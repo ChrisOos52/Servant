@@ -1018,6 +1018,29 @@ if (req.method == 'GET' && req.uri.path == '/api/status') {
       await req.response.close();
       return;
     }
+    if (req.method == 'GET' && req.uri.path == '/api/test') {
+      req.response.headers.contentType = ContentType.json;
+      // Direct test of Ollama
+      final testClient = HttpClient();
+      try {
+        final testReq = await testClient.postUrl(Uri.parse('http://localhost:11434/api/chat'));
+        testReq.headers.contentType = ContentType.json;
+        testReq.write(jsonEncode({
+          'model': 'granite3.3:2b',
+          'messages': [{'role': 'user', 'content': 'What is 2+2?'}],
+          'stream': false,
+        }));
+        final testRes = await testReq.close();
+        final testBody = await testRes.transform(utf8.decoder).join();
+        req.response.write(jsonEncode({'test': 'success', 'ollama_response': testBody}));
+      } catch (e) {
+        req.response.write(jsonEncode({'test': 'failed', 'error': e.toString()}));
+      } finally {
+        testClient.close();
+      }
+      await req.response.close();
+      return;
+    }
     req.response.statusCode = HttpStatus.notFound;
     await req.response.close();
   });
