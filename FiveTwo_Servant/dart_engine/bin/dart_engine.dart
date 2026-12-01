@@ -243,6 +243,9 @@ Future<void> main() async {
   Map<String, DateTime> watchWordCooldown = {};
   Map<String, dynamic> lastMetrics = {};
   String lastWatchOcr = "";
+  final List<String> recentReplies = [];
+  static const int _loopWindowSize = 4;
+  static const double _loopSimilarityThreshold = 0.85;
   Future<String> askGranite(List<Map<String, String>> messages, {int? maxTokens}) async {
     final sw = Stopwatch()..start();
     final client = HttpClient();
@@ -271,7 +274,11 @@ Future<void> main() async {
         'totalTokens': pTok + rTok,
         'ctxPercent': pct,
       };
-      return (decoded['message']?['content'] ?? '').toString().trim();
+      final reply = (decoded['message']?['content'] ?? '').toString().trim();
+      // Track recent replies for loop detection
+      recentReplies.add(reply);
+      if (recentReplies.length > _loopWindowSize) recentReplies.removeAt(0);
+      return reply;
     } catch (e) {
       return 'Connection error (ensure Ollama is running): $e';
     } finally {
@@ -691,87 +698,69 @@ String verdict = newProhibWord.isNotEmpty
     ? 'STOP: New prohibited term "$newProhibWord" detected on John\'s screen!'
     : 'OK';
 
+// Loop detection: check if recent replies are suspiciously similar
+if (verdict == 'OK' && recentReplies.length >= _loopWindowSize) {
+  int loopMatches = 0;
+  final base = recentReplies.last;
+  final baseWords = base.toLowerCase().split(RegExp(r'\s+')).toSet();
+  for (int i = 0; i < recentReplies.length - 1; i++) {
+    final otherWords = recentReplies[i].toLowerCase().split(RegExp(r'\s+')).toSet();
+    if (baseWords.isEmpty || otherWords.isEmpty) continue;
+    final intersection = baseWords.intersection(otherWords).length;
+    final union = baseWords.union(otherWords).length;
+    final similarity = union > 0 ? intersection / union : 0.0;
+    if (similarity >= _loopSimilarityThreshold) loopMatches++;
+  }
+  if (loopMatches >= _loopWindowSize - 1) {
+    verdict = 'STOP: John appears to be looping — ${_loopWindowSize} similar replies in a row detected.';
+  }
+}
+
 if (verdict.toUpperCase().startsWith('STOP')) {
   watchBaselineCounts = currentCounts;
-  final wordKey = newProhibWord.toLowerCase();
+  final wordKey = newProhibWord.isNotEmpty ? newProhibWord.toLowerCase() : '__loop__';
   final until = watchWordCooldown[wordKey];
   if (until != null && DateTime.now().isBefore(until)) {
     verdict = 'OK';
   } else {
     watchWordCooldown[wordKey] = DateTime.now().add(const Duration(seconds: 15));
-    final jsCode = File('${baseDir.path}/dart_engine/bin/watch_click.js').readAsStringSync();
-    final clickRes = await Process.run('osascript', [
-      '-e',
-      'on run argv',
-      '-e',
-      'set jsCode to item 1 of argv',
-      '-e',
-      'set res to "NO_TAB"',
-      '-e',
-      'tell application "Safari"',
-      '-e',
-      'repeat with w in windows',
-      '-e',
-      'repeat with t in tabs of w',
-      '-e',
-      'set tabUrl to ""',
-      '-e',
-      'try',
-      '-e',
-      'set tabUrl to (URL of t as text)',
-      '-e',
-      'end try',
-      '-e',
-      'if (tabUrl starts with "https://kiro.dev") then',
-      '-e',
-      'set current tab of w to t',
-      '-e',
-      'set index of w to 1',
-      '-e',
-      'activate',
-      '-e',
-      'delay 0.25',
-      '-e',
-      'try',
-      '-e',
-      'set res to do JavaScript jsCode in t',
-      '-e',
-      'on error errMsg',
-      '-e',
-      'set res to "JS_ERR:" & errMsg',
-      '-e',
-      'end try',
-      '-e',
-      'exit repeat',
-      '-e',
-      'end if',
-      '-e',
-      'end repeat',
-      '-e',
-      'if res is not "NO_TAB" then exit repeat',
-      '-e',
-      'end repeat',
-      '-e',
-      'end tell',
-      '-e',
-      'if res does not start with "CLICKED:" then',
-      '-e',
-      'delay 0.1',
-      '-e',
-      'try',
-      '-e',
-      'tell application "System Events" to key code 53',
-      '-e',
-      'end try',
-      '-e',
-      'end if',
-      '-e',
-      'return res',
-      '-e',
-      'end run',
-      jsCode,
-    ]);
+    // Click Stop button inside the Five Two Servant WKWebView app
+    final clickScript = '''
+tell application "Five Two Servant"
+  activate
+end tell
+delay 0.3
+tell application "System Events"
+  tell process "Five Two Servant"
+    set frontmost to true
+    delay 0.2
+    -- Try to click the Stop button via UI scripting
+    set didClick to false
+    try
+      set allBtns to every button of window 1
+      repeat with b in allBtns
+        if description of b contains "Stop" or title of b contains "Stop" then
+          click b
+          set didClick to true
+          exit repeat
+        end if
+      end repeat
+    end try
+  end tell
+end tell
+-- Fallback: use Escape key which also triggers stopServant() in the page JS
+if not didClick then
+  tell application "System Events"
+    key code 53
+  end tell
+end if
+return "STOP_SENT"
+''';
+    final clickRes = await Process.run('osascript', ['-e', clickScript]);
     stderr.writeln('[WatchClick] out=${clickRes.stdout.toString().trim()} err=${clickRes.stderr.toString().trim()}');
+    // Also send Mac notification with sound
+    final notifyScript = 'display notification "${verdict.replaceAll('"', "'")}" with title "Five Two Servant — Watch Alert" sound name "Glass"';
+    await Process.run('osascript', ['-e', notifyScript]);
   }
 }
 req.response.write(jsonEncode({'verdict': verdict}));

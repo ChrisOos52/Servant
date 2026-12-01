@@ -304,7 +304,7 @@ function toggleMic(forceOn) {
   btn.style.background = '#1b4332';
   btn.style.color = '#fff'; localStorage.setItem('servant_mic', 'true');
 }
-window.addEventListener('load', () => { const a=localStorage.getItem('servant_autoSend'), t=localStorage.getItem('servant_tts'); if(a!==null) document.getElementById('autoSend').checked=(a==='true'); if(t!==null) document.getElementById('tts').checked=(t==='true'); if(localStorage.getItem('servant_mic')!=='false') setTimeout(() => toggleMic(true), 400); else { const b=document.getElementById('micBtn'); b.textContent='Mic: OFF'; b.style.background='#fff'; b.style.color='#1b4332'; } if(localStorage.getItem('servant_watch')==='true') toggleWatch(); });
+window.addEventListener('load', () => { const a=localStorage.getItem('servant_autoSend'), t=localStorage.getItem('servant_tts'); if(a!==null) document.getElementById('autoSend').checked=(a==='true'); if(t!==null) document.getElementById('tts').checked=(t==='true'); if(localStorage.getItem('servant_mic')==='true') setTimeout(() => toggleMic(true), 400); else { const b=document.getElementById('micBtn'); b.textContent='Mic: OFF'; b.style.background='#fff'; b.style.color='#1b4332'; } if(localStorage.getItem('servant_watch')==='true') toggleWatch(); });
 async function send(mode) { if (activeController) return;
   clearTimeout(pauseTimer);
   const input = document.getElementById('input'), log = document.getElementById('log'), text = input.value.trim();
