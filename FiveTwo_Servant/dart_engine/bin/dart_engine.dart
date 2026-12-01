@@ -130,15 +130,35 @@ Future<void> main() async {
       }
     }
 
-    // === CONDITIONAL: law files only when relevant ===
-    buf.writeln('=== PROHIBITED TERMS (ALWAYS) ===');
-    buf.writeln('Never output or suggest: Python, Kiro, Magic, Fairy, Demon, Daemon, or any occult/pagan term.');
+    // === ALWAYS ON: core prohibited terms — read live from file, names only ===
+    buf.writeln('=== PROHIBITED TERMS (ALWAYS — NEVER USE THESE) ===');
+    final prohibFile = File('${baseDir.path}/law/prohibited_terms.txt');
+    if (prohibFile.existsSync()) {
+      final terms = prohibFile.readAsLinesSync()
+          .where((l) => l.trim().isNotEmpty && !l.trim().startsWith('#'))
+          .map((l) => l.trim().replaceFirst(RegExp(r'^\d+\.\s*'), '').replaceAll(RegExp(r'\([^)]*\)'), '').trim())
+          .where((l) => l.isNotEmpty)
+          .take(60)
+          .join(', ');
+      buf.writeln('Do not output, suggest, or reference: $terms');
+    } else {
+      buf.writeln('Do not output or suggest: Python, Kiro, Magic, Fairy, Demon, Daemon, or any occult/pagan term.');
+    }
 
+    // === ALWAYS ON: core law identity rules (first 400 chars of law.txt) ===
+    final lawCorefile = File('${baseDir.path}/law/law.txt');
+    if (lawCorefile.existsSync()) {
+      buf.writeln('=== CORE LAW (ALWAYS) ===');
+      buf.writeln(_readTrimmed(lawCorefile.path, maxChars: 400));
+    }
+
+    // === CONDITIONAL: full law detail only when explicitly needed ===
     if (isLaw || isCode) {
       final lawDir = Directory('${baseDir.path}/law');
       if (lawDir.existsSync()) {
         buf.writeln('=== FULL LAW & GUIDELINES ===');
         for (final f in lawDir.listSync().whereType<File>()) {
+          if (f.path == lawCorefile.path) continue; // already loaded above
           if (!isCode && f.path.endsWith('terminal_builder_protocol.txt')) continue;
           if (f.path.endsWith('.txt') || f.path.endsWith('.md')) {
             buf.writeln(_readTrimmed(f.path, maxChars: 600));
@@ -772,15 +792,14 @@ if (verdict.toUpperCase().startsWith('STOP')) {
     watchWordCooldown[wordKey] = DateTime.now().add(const Duration(seconds: 15));
     // Click Stop button inside the Five Two Servant WKWebView app
     final clickScript = '''
-tell application "Five Two Servant"
+tell application "ServantNative"
   activate
 end tell
 delay 0.3
 tell application "System Events"
-  tell process "Five Two Servant"
+  tell process "ServantNative"
     set frontmost to true
     delay 0.2
-    -- Try to click the Stop button via UI scripting
     set didClick to false
     try
       set allBtns to every button of window 1
@@ -794,7 +813,6 @@ tell application "System Events"
     end try
   end tell
 end tell
--- Fallback: use Escape key which also triggers stopServant() in the page JS
 if not didClick then
   tell application "System Events"
     key code 53
