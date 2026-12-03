@@ -790,37 +790,40 @@ if (verdict.toUpperCase().startsWith('STOP')) {
     verdict = 'OK';
   } else {
     watchWordCooldown[wordKey] = DateTime.now().add(const Duration(seconds: 15));
-    // Click Stop button inside the ServantNative WKWebView app
+    // Click Stop button on app.kiro.dev in Safari/Chrome browser
     final clickScript = '''
-tell application "ServantNative"
-  activate
+tell application "Safari"
+  repeat with w in windows
+    repeat with t in tabs of w
+      set tabUrl to ""
+      try
+        set tabUrl to (URL of t as text)
+      end try
+      if (tabUrl starts with "https://app.kiro.dev") or (tabUrl starts with "http://app.kiro.dev") then
+        set current tab of w to t
+        set index of w to 1
+        activate
+        delay 0.3
+        try
+          do JavaScript "
+            const stopBtn = Array.from(document.querySelectorAll('button')).find(b => 
+              (b.innerText && b.innerText.toLowerCase().includes('stop')) || 
+              (b.getAttribute('aria-label') && b.getAttribute('aria-label').toLowerCase().includes('stop'))
+            );
+            if (stopBtn) { 
+              stopBtn.click(); 
+              'CLICKED_STOP';
+            } else {
+              'NO_STOP_BUTTON_FOUND';
+            }
+          " in t
+        end try
+        return "STOP_ATTEMPTED"
+      end if
+    end repeat
+  end repeat
+  return "NO_KIRO_TAB"
 end tell
-delay 0.3
-tell application "System Events"
-  tell process "ServantNative"
-    set frontmost to true
-    delay 0.2
-    -- Try to click the Stop button via UI scripting
-    set didClick to false
-    try
-      set allBtns to every button of window 1
-      repeat with b in allBtns
-        if description of b contains "Stop" or title of b contains "Stop" then
-          click b
-          set didClick to true
-          exit repeat
-        end if
-      end repeat
-    end try
-  end tell
-end tell
--- Fallback: use Escape key which also triggers stopServant() in the page JS
-if not didClick then
-  tell application "System Events"
-    key code 53
-  end tell
-end if
-return "STOP_SENT"
 ''';
     final clickRes = await Process.run('osascript', ['-e', clickScript]);
     stderr.writeln('[WatchClick] out=${clickRes.stdout.toString().trim()} err=${clickRes.stderr.toString().trim()}');
