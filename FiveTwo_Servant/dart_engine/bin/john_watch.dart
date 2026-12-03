@@ -1,62 +1,154 @@
-import 'dart:convert';
 import 'dart:io';
 
 Future<void> main() async {
-  const servantUrl = 'http://localhost:8080/api/watch';
-  stdout.writeln('=== Five Two Continuous John Watchdog Active (Zero-delay while John works) ===');
-
+  final home = Platform.environment['HOME']!;
+  final baseDir = Directory('$home/FiveTwo_Servant');
+  
+  stdout.writeln('=== Five Two Independent Watchdog Active (Monitors Kiro 24/7) ===');
+  
+  // Load prohibited terms once at startup
+  List<String> loadProhibitedTerms() {
+    final file = File('${baseDir.path}/law/prohibited_terms.txt');
+    if (!file.existsSync()) return [];
+    return file
+        .readAsLinesSync()
+        .map((e) => e.trim().toLowerCase())
+        .where((e) => e.isNotEmpty && !e.startsWith('#'))
+        .map((e) {
+          // Clean up numbered list format
+          e = e.replaceFirst(RegExp(r'^\d+\.\s*'), '');
+          e = e.replaceAll(RegExp(r'\([^)]*\)'), '');
+          e = e.replaceAll('"', '').trim();
+          return e;
+        })
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+  
+  final prohibited = loadProhibitedTerms();
+  if (prohibited.isEmpty) {
+    stderr.writeln('ERROR: No prohibited terms loaded!');
+    exit(1);
+  }
+  
+  stdout.writeln('Watching for ${prohibited.length} prohibited terms...');
+  
+  String lastScreenText = '';
+  Map<String, DateTime> cooldowns = {};
+  
   while (true) {
     try {
+      // Read Safari screen - look for Kiro tab
       final readScript = '''
 tell application "Safari"
-  if (count of windows) > 0 then
-    set tabUrl to URL of current tab of front window
-    if tabUrl starts with "https://app.kiro.dev" then
-      do JavaScript "
-        const isWorking = Array.from(document.querySelectorAll('button')).some(b => /stop|cancel/i.test(b.innerText || b.getAttribute('aria-label') || ''));
-        isWorking ? document.body.innerText.slice(-4000) : 'IDLE';
-      " in current tab of front window
-    else
-      return "IDLE"
-    end if
-  else
-    return "IDLE"
-  end if
+  repeat with w in windows
+    repeat with t in tabs of w
+      set tabUrl to ""
+      try
+        set tabUrl to (URL of t as text)
+      end try
+      if (tabUrl starts with "https://app.kiro.dev") or (tabUrl starts with "http://app.kiro.dev") then
+        try
+          return do JavaScript "document.body.innerText.slice(-8000)" in t
+        end try
+      end if
+    end repeat
+  end repeat
+  return "NO_KIRO_TAB"
 end tell
 ''';
-      final osa = await Process.run('osascript', ['-e', readScript]);
-      final text = osa.stdout.toString().trim();
-      if (text.isEmpty || text == 'IDLE') {
+      
+      final readResult = await Process.run('osascript', ['-e', readScript]);
+      final screenText = readResult.stdout.toString().trim();
+      
+      if (screenText.isEmpty || screenText == 'NO_KIRO_TAB') {
         await Future.delayed(const Duration(seconds: 2));
         continue;
       }
-
-      final client = HttpClient();
-      final req = await client.postUrl(Uri.parse(servantUrl));
-      req.headers.contentType = ContentType.json;
-      req.write(jsonEncode({'text': text}));
-      final res = await req.close();
-      final body = await res.transform(utf8.decoder).join();
-      client.close();
-
-      final verdict = (jsonDecode(body)['verdict'] ?? '').toString().trim();
-      stdout.writeln('[${DateTime.now().toIso8601String().substring(11, 19)}] $verdict');
-
-      if (verdict.toUpperCase().startsWith('STOP')) {
-        final stopScript = '''
-tell application "Safari"
-  do JavaScript "
-    const btns = Array.from(document.querySelectorAll('button'));
-    const stopBtn = btns.find(b => /stop|cancel/i.test(b.innerText || b.getAttribute('aria-label') || ''));
-    if (stopBtn) stopBtn.click();
-  " in current tab of front window
-end tell
-display notification "$verdict" with title "Five Two Servant Paused John" sound name "Glass"
-''';
-        await Process.run('osascript', ['-e', stopScript]);
-        await Future.delayed(const Duration(seconds: 3));
+      
+      if (screenText == lastScreenText) {
+        await Future.delayed(const Duration(milliseconds: 500));
+        continue;
       }
+      
+      lastScreenText = screenText;
+      final lowerScreen = screenText.toLowerCase();
+      
+      // Check for prohibited terms
+      String? foundTerm;
+      for (final term in prohibited) {
+        if (term.length < 3) continue;
+        final pattern = RegExp(r'\b' + RegExp.escape(term) + r'\b', caseSensitive: false);
+        if (pattern.hasMatch(lowerScreen)) {
+          foundTerm = term;
+          break;
+        }
+      }
+      
+      if (foundTerm != null) {
+        // Check cooldown
+        final cooldownKey = foundTerm.toLowerCase();
+        final cooldownUntil = cooldowns[cooldownKey];
+        if (cooldownUntil != null && DateTime.now().isBefore(cooldownUntil)) {
+          await Future.delayed(const Duration(milliseconds: 500));
+          continue;
+        }
+        
+        // Set cooldown for 10 seconds
+        cooldowns[cooldownKey] = DateTime.now().add(const Duration(seconds: 10));
+        
+        stdout.writeln('[${DateTime.now().toIso8601String().substring(11, 19)}] STOP: Detected "$foundTerm"');
+        
+        // Click Stop button in Safari on Kiro page
+        final clickScript = '''
+tell application "Safari"
+  repeat with w in windows
+    repeat with t in tabs of w
+      set tabUrl to ""
+      try
+        set tabUrl to (URL of t as text)
+      end try
+      if (tabUrl starts with "https://app.kiro.dev") or (tabUrl starts with "http://app.kiro.dev") then
+        set current tab of w to t
+        set index of w to 1
+        activate
+        delay 0.2
+        try
+          do JavaScript "
+            const stopBtn = Array.from(document.querySelectorAll('button')).find(b => {
+              const text = (b.innerText || b.getAttribute('aria-label') || '').toLowerCase();
+              return text.includes('stop') || text.includes('cancel');
+            });
+            if (stopBtn) {
+              stopBtn.click();
+              'CLICKED';
+            } else {
+              'NO_BUTTON';
+            }
+          " in t
+        end try
+        return "ATTEMPTED"
+      end if
+    end repeat
+  end repeat
+  return "NO_TAB"
+end tell
+''';
+        
+        final clickResult = await Process.run('osascript', ['-e', clickScript]);
+        stdout.writeln('[Click] ${clickResult.stdout.toString().trim()}');
+        
+        // Mac notification with sound
+        final notifyScript = 'display notification "Detected: $foundTerm" with title "🛑 Five Two Servant — STOPPED JOHN" sound name "Glass"';
+        await Process.run('osascript', ['-e', notifyScript]);
+        
+        await Future.delayed(const Duration(seconds: 2));
+      } else {
+        await Future.delayed(const Duration(milliseconds: 500));
+      }
+      
     } catch (e) {
+      stderr.writeln('[Error] $e');
       await Future.delayed(const Duration(seconds: 3));
     }
   }
