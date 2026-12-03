@@ -55,7 +55,6 @@
         <label><input type="checkbox" id="tts" checked onchange="localStorage.setItem('servant_tts',this.checked)"> Auto-Speak</label>
         <button id="pauseVoiceBtn" onclick="togglePauseSpeech()" title="Pause or Resume Aaron (Esc)">Pause</button>
         <button id="replayVoiceBtn" onclick="replayLastSpeech()" title="Replay last reply from start">Replay</button>
-        <button id="watchBtn" onclick="toggleWatch()">Watch John: OFF</button>
         <button onclick="saveThreadPdf()">Save as PDF</button>
       </div>
     </div>
@@ -360,35 +359,6 @@ setInterval(async () => {
     }
   } catch (_) {}
 }, 1000);
-let watchTimer = null, watchBusy = false;
-function toggleWatch() {
-  const b = document.getElementById('watchBtn');
-  if (watchTimer) {
-    clearInterval(watchTimer); watchTimer = null;
-    b.textContent = 'Watch John: OFF'; b.style.background = '#fff'; b.style.color = '#1a1a1a'; localStorage.setItem('servant_watch', 'false');
-  } else {
-    b.textContent = 'Watch John: ON'; b.style.background = '#1b4332'; b.style.color = '#fff'; localStorage.setItem('servant_watch', 'true');
-    runWatchTick(true);
-    watchTimer = setInterval(() => runWatchTick(false), 1000);
-  }
-}
-async function runWatchTick(isBaseline = false) {
-  if (watchBusy || activeController) return;
-  watchBusy = true;
-  try {
-    const r = await fetch('/api/watch', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({baseline: !!isBaseline}) });
-    const d = await r.json();
-    if (d.verdict && d.verdict.toUpperCase().startsWith('STOP')) {
-      const log = document.getElementById('log');
-      const a = document.createElement('div');
-      a.className = 'msg-servant';
-      a.style.borderColor = '#b91c1c'; a.style.background = '#fef2f2'; a.style.color = '#7f1d1d';
-      a.textContent = 'WATCH ALERT > ' + d.verdict;
-      log.appendChild(a); log.scrollTop = log.scrollHeight;
-      speakText(d.verdict);
-    }
-  } catch (_) {} finally { watchBusy = false; }
-}
 refreshSidebar().then(() => { const first = document.querySelector(".thread-item"); if (first) first.click(); });
 </script>
 </body>
