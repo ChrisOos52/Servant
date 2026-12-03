@@ -742,12 +742,24 @@ if (prohibFile.existsSync()) {
         .replaceAll(RegExp(r'WATCH ALERT >.*', caseSensitive: false), '');
     final escaped = terms.map((t) => RegExp.escape(t)).toList()..sort((a, b) => b.length.compareTo(a.length));
     final pattern = RegExp('\\b(${escaped.join('|')})\\b', caseSensitive: false);
+    String matchContext = '';
     for (final m in pattern.allMatches(scrubbedScreen)) {
       final key = m.group(0)!.toLowerCase();
       currentCounts[key] = (currentCounts[key] ?? 0) + 1;
-      if (!isBaseline && newProhibWord.isEmpty && currentCounts[key]! > (watchBaselineCounts[key] ?? 0)) {
-        newProhibWord = m.group(0)!;
+      if (!isBaseline && newProhibWord.isEmpty) {
+        final wasInBaseline = watchBaselineCounts.containsKey(key);
+        // Only alert if this word was NOT in baseline (meaning it just appeared NEW)
+        if (!wasInBaseline) {
+          newProhibWord = m.group(0)!;
+          // Capture surrounding context (30 chars before and after)
+          final start = m.start > 30 ? m.start - 30 : 0;
+          final end = m.end + 30 < scrubbedScreen.length ? m.end + 30 : scrubbedScreen.length;
+          matchContext = scrubbedScreen.substring(start, end).replaceAll('\n', ' ').trim();
+        }
       }
+    }
+    if (newProhibWord.isNotEmpty && matchContext.isNotEmpty) {
+      newProhibWord = '$newProhibWord (found in: "$matchContext")';
     }
   }
 }
