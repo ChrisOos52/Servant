@@ -80,16 +80,22 @@ end tell
       }
       
       if (foundTerm != null) {
-        // Check cooldown - reduced to 3 seconds
-        final cooldownKey = foundTerm.toLowerCase();
-        final cooldownUntil = cooldowns[cooldownKey];
+        // Create unique key: term + context (50 chars before and after)
+        final termIndex = lowerScreen.indexOf(foundTerm.toLowerCase());
+        final start = termIndex > 50 ? termIndex - 50 : 0;
+        final end = termIndex + foundTerm.length + 50;
+        final context = lowerScreen.substring(start, end < lowerScreen.length ? end : lowerScreen.length);
+        final uniqueKey = '${foundTerm}_${context.hashCode}';
+        
+        // Check cooldown using unique key
+        final cooldownUntil = cooldowns[uniqueKey];
         if (cooldownUntil != null && DateTime.now().isBefore(cooldownUntil)) {
           await Future.delayed(const Duration(milliseconds: 500));
           continue;
         }
         
-        // Set cooldown for 3 seconds only
-        cooldowns[cooldownKey] = DateTime.now().add(const Duration(seconds: 3));
+        // Set cooldown for 60 seconds on this specific occurrence
+        cooldowns[uniqueKey] = DateTime.now().add(const Duration(seconds: 60));
         
         stdout.writeln('[${DateTime.now().toIso8601String().substring(11, 19)}] 🛑 STOP: Detected "$foundTerm"');
         
