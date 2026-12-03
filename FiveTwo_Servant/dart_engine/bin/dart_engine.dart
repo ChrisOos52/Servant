@@ -740,8 +740,12 @@ if (prohibFile.existsSync()) {
     for (final m in pattern.allMatches(scrubbedScreen)) {
       final key = m.group(0)!.toLowerCase();
       currentCounts[key] = (currentCounts[key] ?? 0) + 1;
-      if (!isBaseline && newProhibWord.isEmpty && currentCounts[key]! > (watchBaselineCounts[key] ?? 0)) {
-        newProhibWord = m.group(0)!;
+      if (!isBaseline && newProhibWord.isEmpty) {
+        final wasInBaseline = watchBaselineCounts.containsKey(key);
+        // Only alert if this word was NOT in baseline (meaning it just appeared NEW)
+        if (!wasInBaseline) {
+          newProhibWord = m.group(0)!;
+        }
       }
     }
   }
