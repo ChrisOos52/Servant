@@ -699,13 +699,25 @@ return;
 if (req.method == 'POST' && req.uri.path == '/api/watch') {
 String screenText = '';
 bool isBaseline = false;
+bool disableWatch = false;
 if (req.contentLength > 0) {
   try {
     final body = jsonDecode(await utf8.decoder.bind(req).join()) as Map<String, dynamic>;
     screenText = (body['text'] ?? '').toString().trim();
     isBaseline = body['baseline'] == true;
+    disableWatch = body['disable'] == true;
   } catch (_) {}
 }
+
+// Check for temporary disable file
+final disableFile = File('${baseDir.path}/.watch_disabled');
+if (disableFile.existsSync() || disableWatch) {
+  req.response.headers.contentType = ContentType.json;
+  req.response.write(jsonEncode({'verdict': 'DISABLED'}));
+  await req.response.close();
+  return;
+}
+
 if (screenText.isEmpty) {
   final safariRead = await Process.run('osascript', [
     '-e',
@@ -740,26 +752,40 @@ if (prohibFile.existsSync()) {
   if (terms.isNotEmpty) {
     final scrubbedScreen = screenText
         .replaceAll(RegExp(r'WATCH ALERT >.*', caseSensitive: false), '');
-    final escaped = terms.map((t) => RegExp.escape(t)).toList()..sort((a, b) => b.length.compareTo(a.length));
-    final pattern = RegExp('\\b(${escaped.join('|')})\\b', caseSensitive: false);
-    String matchContext = '';
-    for (final m in pattern.allMatches(scrubbedScreen)) {
-      final key = m.group(0)!.toLowerCase();
-      currentCounts[key] = (currentCounts[key] ?? 0) + 1;
-      if (!isBaseline && newProhibWord.isEmpty) {
-        final wasInBaseline = watchBaselineCounts.containsKey(key);
-        // Only alert if this word was NOT in baseline (meaning it just appeared NEW)
-        if (!wasInBaseline) {
-          newProhibWord = m.group(0)!;
-          // Capture surrounding context (30 chars before and after)
-          final start = m.start > 30 ? m.start - 30 : 0;
-          final end = m.end + 30 < scrubbedScreen.length ? m.end + 30 : scrubbedScreen.length;
-          matchContext = scrubbedScreen.substring(start, end).replaceAll('\n', ' ').trim();
+    // Split into words first, then check each word individually (don't match across spaces)
+    final words = scrubbedScreen.split(RegExp(r'\s+'));
+    final matchedWords = <String>{};
+    
+    for (final word in words) {
+      final cleanWord = word.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+      if (cleanWord.isEmpty) continue;
+      
+      for (final term in terms) {
+        if (cleanWord == term.toLowerCase()) {
+          matchedWords.add(word);
+          currentCounts[term.toLowerCase()] = (currentCounts[term.toLowerCase()] ?? 0) + 1;
         }
       }
     }
-    if (newProhibWord.isNotEmpty && matchContext.isNotEmpty) {
-      newProhibWord = '$newProhibWord (found in: "$matchContext")';
+    
+    // Check for new words
+    for (final matched in matchedWords) {
+      final key = matched.toLowerCase();
+      if (!isBaseline && newProhibWord.isEmpty) {
+        final wasInBaseline = watchBaselineCounts.containsKey(key);
+        if (!wasInBaseline) {
+          newProhibWord = matched;
+          // Find context in original screen text
+          final idx = scrubbedScreen.toLowerCase().indexOf(matched.toLowerCase());
+          if (idx >= 0) {
+            final start = idx > 30 ? idx - 30 : 0;
+            final end = idx + matched.length + 30 < scrubbedScreen.length ? idx + matched.length + 30 : scrubbedScreen.length;
+            final matchContext = scrubbedScreen.substring(start, end).replaceAll('\n', ' ').trim();
+            newProhibWord = '$matched (found in: "$matchContext")';
+          }
+          break;
+        }
+      }
     }
   }
 }
