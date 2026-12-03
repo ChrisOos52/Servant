@@ -790,14 +790,14 @@ if (verdict.toUpperCase().startsWith('STOP')) {
     verdict = 'OK';
   } else {
     watchWordCooldown[wordKey] = DateTime.now().add(const Duration(seconds: 15));
-    // Click Stop button inside the Five Two Servant WKWebView app
+    // Click Stop button inside the ServantNative WKWebView app
     final clickScript = '''
-tell application "Five Two Servant"
+tell application "ServantNative"
   activate
 end tell
 delay 0.3
 tell application "System Events"
-  tell process "Five Two Servant"
+  tell process "ServantNative"
     set frontmost to true
     delay 0.2
     -- Try to click the Stop button via UI scripting
