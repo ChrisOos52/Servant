@@ -752,36 +752,41 @@ if (prohibFile.existsSync()) {
   if (terms.isNotEmpty) {
     final scrubbedScreen = screenText
         .replaceAll(RegExp(r'WATCH ALERT >.*', caseSensitive: false), '');
-    // Split into words first, then check each word individually (don't match across spaces)
+    // Split into words, check each word EXACTLY matches a prohibited term
     final words = scrubbedScreen.split(RegExp(r'\s+'));
-    final matchedWords = <String>{};
+    final matchedWords = <String, String>{}; // matched word -> original term
     
     for (final word in words) {
-      final cleanWord = word.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+      // Remove only leading/trailing punctuation, keep the word intact
+      final cleanWord = word.replaceAll(RegExp(r'^[^\w]+|[^\w]+$'), '').toLowerCase();
       if (cleanWord.isEmpty) continue;
       
+      // Only match if the ENTIRE cleaned word exactly equals a prohibited term
       for (final term in terms) {
         if (cleanWord == term.toLowerCase()) {
-          matchedWords.add(word);
+          matchedWords[cleanWord] = word;
           currentCounts[term.toLowerCase()] = (currentCounts[term.toLowerCase()] ?? 0) + 1;
+          break; // Found match, move to next word
         }
       }
     }
     
     // Check for new words
-    for (final matched in matchedWords) {
-      final key = matched.toLowerCase();
+    for (final entry in matchedWords.entries) {
+      final key = entry.key;
+      final originalWord = entry.value;
       if (!isBaseline && newProhibWord.isEmpty) {
         final wasInBaseline = watchBaselineCounts.containsKey(key);
         if (!wasInBaseline) {
-          newProhibWord = matched;
           // Find context in original screen text
-          final idx = scrubbedScreen.toLowerCase().indexOf(matched.toLowerCase());
+          final idx = scrubbedScreen.toLowerCase().indexOf(originalWord.toLowerCase());
           if (idx >= 0) {
             final start = idx > 30 ? idx - 30 : 0;
-            final end = idx + matched.length + 30 < scrubbedScreen.length ? idx + matched.length + 30 : scrubbedScreen.length;
+            final end = idx + originalWord.length + 30 < scrubbedScreen.length ? idx + originalWord.length + 30 : scrubbedScreen.length;
             final matchContext = scrubbedScreen.substring(start, end).replaceAll('\n', ' ').trim();
-            newProhibWord = '$matched (found in: "$matchContext")';
+            newProhibWord = '$originalWord (found in: "$matchContext")';
+          } else {
+            newProhibWord = originalWord;
           }
           break;
         }
