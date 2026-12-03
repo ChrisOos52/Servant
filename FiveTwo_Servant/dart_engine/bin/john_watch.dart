@@ -6,7 +6,7 @@ Future<void> main() async {
   
   stdout.writeln('=== Five Two Independent Watchdog Active (Monitors Kiro 24/7) ===');
   
-  // Load prohibited terms once at startup
+  // Load prohibited terms
   List<String> loadProhibitedTerms() {
     final file = File('${baseDir.path}/law/prohibited_terms.txt');
     if (!file.existsSync()) return [];
@@ -15,13 +15,12 @@ Future<void> main() async {
         .map((e) => e.trim().toLowerCase())
         .where((e) => e.isNotEmpty && !e.startsWith('#'))
         .map((e) {
-          // Clean up numbered list format
           e = e.replaceFirst(RegExp(r'^\d+\.\s*'), '');
           e = e.replaceAll(RegExp(r'\([^)]*\)'), '');
           e = e.replaceAll('"', '').trim();
           return e;
         })
-        .where((e) => e.isNotEmpty)
+        .where((e) => e.isNotEmpty && e.length >= 3)
         .toList();
   }
   
@@ -32,13 +31,14 @@ Future<void> main() async {
   }
   
   stdout.writeln('Watching for ${prohibited.length} prohibited terms...');
+  stdout.writeln('Scanning every 500ms...');
   
   String lastScreenText = '';
   Map<String, DateTime> cooldowns = {};
   
   while (true) {
     try {
-      // Read Safari screen - look for Kiro tab
+      // Read Safari screen
       final readScript = '''
 tell application "Safari"
   repeat with w in windows
@@ -66,18 +66,12 @@ end tell
         continue;
       }
       
-      if (screenText == lastScreenText) {
-        await Future.delayed(const Duration(milliseconds: 500));
-        continue;
-      }
-      
-      lastScreenText = screenText;
+      // Always check for new violations, even if screen hasn't changed much
       final lowerScreen = screenText.toLowerCase();
       
       // Check for prohibited terms
       String? foundTerm;
       for (final term in prohibited) {
-        if (term.length < 3) continue;
         final pattern = RegExp(r'\b' + RegExp.escape(term) + r'\b', caseSensitive: false);
         if (pattern.hasMatch(lowerScreen)) {
           foundTerm = term;
@@ -86,7 +80,7 @@ end tell
       }
       
       if (foundTerm != null) {
-        // Check cooldown
+        // Check cooldown - reduced to 3 seconds
         final cooldownKey = foundTerm.toLowerCase();
         final cooldownUntil = cooldowns[cooldownKey];
         if (cooldownUntil != null && DateTime.now().isBefore(cooldownUntil)) {
@@ -94,12 +88,12 @@ end tell
           continue;
         }
         
-        // Set cooldown for 10 seconds
-        cooldowns[cooldownKey] = DateTime.now().add(const Duration(seconds: 10));
+        // Set cooldown for 3 seconds only
+        cooldowns[cooldownKey] = DateTime.now().add(const Duration(seconds: 3));
         
-        stdout.writeln('[${DateTime.now().toIso8601String().substring(11, 19)}] STOP: Detected "$foundTerm"');
+        stdout.writeln('[${DateTime.now().toIso8601String().substring(11, 19)}] 🛑 STOP: Detected "$foundTerm"');
         
-        // Click Stop button in Safari on Kiro page
+        // Click Stop button using the EXACT selector from Kiro
         final clickScript = '''
 tell application "Safari"
   repeat with w in windows
@@ -112,40 +106,54 @@ tell application "Safari"
         set current tab of w to t
         set index of w to 1
         activate
-        delay 0.2
+        delay 0.15
         try
-          do JavaScript "
-            const stopBtn = Array.from(document.querySelectorAll('button')).find(b => {
-              const text = (b.innerText || b.getAttribute('aria-label') || '').toLowerCase();
-              return text.includes('stop') || text.includes('cancel');
-            });
-            if (stopBtn) {
-              stopBtn.click();
-              'CLICKED';
+          set clickResult to do JavaScript "
+            // Find Stop button using exact class name
+            let btn = document.querySelector('button[class*=_stopButton]');
+            if (!btn) {
+              // Fallback: search all buttons for 'Stop' text
+              const allBtns = Array.from(document.querySelectorAll('button'));
+              btn = allBtns.find(b => {
+                const text = (b.innerText || b.textContent || '').trim().toLowerCase();
+                return text === 'stop';
+              });
+            }
+            if (btn) {
+              btn.click();
+              'CLICKED_STOP';
             } else {
-              'NO_BUTTON';
+              'NO_STOP_BUTTON_FOUND';
             }
           " in t
+          return "Result: " & clickResult
+        on error errMsg
+          return "Error: " & errMsg
         end try
-        return "ATTEMPTED"
       end if
     end repeat
   end repeat
-  return "NO_TAB"
+  return "NO_KIRO_TAB_FOUND"
 end tell
 ''';
         
         final clickResult = await Process.run('osascript', ['-e', clickScript]);
-        stdout.writeln('[Click] ${clickResult.stdout.toString().trim()}');
+        final clickOutput = clickResult.stdout.toString().trim();
+        stdout.writeln('[Click] $clickOutput');
         
-        // Mac notification with sound
-        final notifyScript = 'display notification "Detected: $foundTerm" with title "🛑 Five Two Servant — STOPPED JOHN" sound name "Glass"';
+        if (clickResult.stderr.toString().isNotEmpty) {
+          stderr.writeln('[ClickError] ${clickResult.stderr}');
+        }
+        
+        // Mac notification
+        final notifyScript = 'display notification "Prohibited term detected: $foundTerm\\n\\nAttempted to stop John." with title "🛑 Five Two Servant — STOPPED" sound name "Glass"';
         await Process.run('osascript', ['-e', notifyScript]);
         
-        await Future.delayed(const Duration(seconds: 2));
-      } else {
-        await Future.delayed(const Duration(milliseconds: 500));
+        await Future.delayed(const Duration(seconds: 1));
       }
+      
+      lastScreenText = screenText;
+      await Future.delayed(const Duration(milliseconds: 500));
       
     } catch (e) {
       stderr.writeln('[Error] $e');
