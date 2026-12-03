@@ -284,10 +284,12 @@ Future<void> main() async {
   String _pickModel(String text, List<Map<String, dynamic>> history) {
     final q = text.toLowerCase();
     final wordCount = text.split(RegExp(r'\s+')).length;
-    // ALL tasks use Granite (Chris's requirement: NO command-r)
-    // Complex/long tasks → granite3.3:8b
+    // Document/RAG tasks → command-r7b (best for reading and citing documents)
+    final isDocTask = RegExp(r'\b(document|pdf|read|summarise|summarize|extract|table|invoice|contract|mandate|disclosure|fica|upload|attachment|from the file|from the doc)\b').hasMatch(q);
+    if (isDocTask) return 'command-r7b';
+    // Complex/long/code/FSP → granite3.3:8b
     final needsFullModel = wordCount > 30 ||
-        RegExp(r'\b(document|pdf|read|summarise|summarize|extract|table|code|dart|swift|script|fix|audit|compliance|fsp|fsca|mandate|investment|law|rule|explain|analyse|analyze|compare|why|how does|draft|letter|email|rewrite|invoice|contract|disclosure|fica|upload|attachment|from the file|from the doc)\b').hasMatch(q) ||
+        RegExp(r'\b(code|dart|swift|script|fix|audit|compliance|fsp|fsca|mandate|investment|law|rule|explain|analyse|analyze|compare|why|how does|draft|letter|email|rewrite)\b').hasMatch(q) ||
         history.length > 6;
     return needsFullModel ? 'granite3.3:8b' : 'granite3.3:2b';
   }
