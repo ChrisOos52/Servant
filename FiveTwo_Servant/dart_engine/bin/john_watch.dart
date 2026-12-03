@@ -113,25 +113,26 @@ tell application "Safari"
         set index of w to 1
         activate
         delay 0.15
+        set clickResult to ""
         try
-          set clickResult to do JavaScript "
-            // Find Stop button using exact class name
-            let btn = document.querySelector('button[class*=_stopButton]');
-            if (!btn) {
-              // Fallback: search all buttons for 'Stop' text
-              const allBtns = Array.from(document.querySelectorAll('button'));
-              btn = allBtns.find(b => {
-                const text = (b.innerText || b.textContent || '').trim().toLowerCase();
-                return text === 'stop';
-              });
-            }
-            if (btn) {
-              btn.click();
-              'CLICKED_STOP';
-            } else {
-              'NO_STOP_BUTTON_FOUND';
-            }
-          " in t
+          set clickResult to (do JavaScript "
+            (function() {
+              let btn = document.querySelector('button[class*=_stopButton]');
+              if (!btn) {
+                const allBtns = Array.from(document.querySelectorAll('button'));
+                btn = allBtns.find(b => {
+                  const text = (b.innerText || b.textContent || '').trim().toLowerCase();
+                  return text === 'stop';
+                });
+              }
+              if (btn) {
+                btn.click();
+                return 'CLICKED_STOP';
+              } else {
+                return 'NO_STOP_BUTTON';
+              }
+            })();
+          " in t)
           return "Result: " & clickResult
         on error errMsg
           return "Error: " & errMsg
